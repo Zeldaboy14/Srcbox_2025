@@ -100,7 +100,7 @@ jobs:
         working-directory: src
         shell: cmd
         run: |
-          msbuild PHYSBOX.sln ^
+          msbuild PHYSBOX_x86.sln ^
             /m ^
             /p:Configuration=Release ^
             /p:Platform=win32 ^
