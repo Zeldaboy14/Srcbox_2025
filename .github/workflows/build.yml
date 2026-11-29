@@ -84,7 +84,7 @@ jobs:
           BUILD_SHADERS_SLN.bat
 
 
-      - name: Build Full Solution (Windows)
+      - name: Build Full Solution (x64 for Windows)
         if: runner.os == 'Windows'
         working-directory: src
         shell: cmd
@@ -93,6 +93,17 @@ jobs:
             /m ^
             /p:Configuration=Release ^
             /p:Platform=win64 ^
+            /p:BuildInParallel=true
+            
+      - name: Build Full Solution (x86 for Windows)
+        if: runner.os == 'Windows'
+        working-directory: src
+        shell: cmd
+        run: |
+          msbuild PHYSBOX.sln ^
+            /m ^
+            /p:Configuration=Release ^
+            /p:Platform=win32 ^
             /p:BuildInParallel=true
 
 
@@ -158,6 +169,7 @@ jobs:
       - name: Copy binaries
         shell: bash
         run: |
+          mkdir -p game/physbox/bin
           mkdir -p game/physbox/bin/x64
           mkdir -p game/physbox/bin/linux64
 
@@ -173,22 +185,39 @@ jobs:
             cp -f src/game/physbox/bin/x64/*.dll \
               game/physbox/bin/x64/ \
               2>/dev/null || true
+              
+            echo "Copying Windows DLLs (x86)..."
 
+            cp -f src/game/physbox/bin/*.dll \
+              game/physbox/bin/ \
+              2>/dev/null || true
 
-            echo "Searching for executable..."
+            echo "Searching for executables..."
 
             find src -iname "*physbox*.exe" -print || true
 
 
-            EXE_PATH=$(find src -name "physbox_win64.exe" | head -n 1 || true)
+            EXE_PATH_64=$(find src -name "physbox_win64.exe" | head -n 1 || true)
 
-            if [ -n "$EXE_PATH" ]; then
-              echo "Copying executable:"
-              echo "$EXE_PATH"
+            if [ -n "$EXE_PATH_64" ]; then
+              echo "Copying x64 executable:"
+              echo "$EXE_PATH_64"
 
-              cp -f "$EXE_PATH" game/physbox/
+              cp -f "$EXE_PATH_64" game/physbox/
             else
               echo "No physbox_win64.exe found"
+            fi
+
+
+            EXE_PATH_32=$(find src -name "physbox_win32.exe" | head -n 1 || true)
+
+            if [ -n "$EXE_PATH_32" ]; then
+              echo "Copying x86 executable:"
+              echo "$EXE_PATH_32"
+
+              cp -f "$EXE_PATH_32" game/physbox/
+            else
+              echo "No physbox_win32.exe launcher executable found"
             fi
 
           fi
@@ -223,6 +252,9 @@ jobs:
 
           # Windows DLLs only
           git add -f game/physbox/bin/x64/*.dll || true
+          
+          # Windows DLLs only (x86)
+          git add -f game/physbox/bin/*.dll || true
 
           # Linux shared objects only
           git add -f game/physbox/bin/linux64/*.so || true
