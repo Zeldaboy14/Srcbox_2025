@@ -26,3 +26,13 @@ call "%SRC%create_physbox.bat"
 echo.
 echo create_physbox.bat finished.
 echo All scripts completed.
+
+echo.
+echo ========================================
+echo  Running create_physbox_x86.bat
+echo ========================================
+echo.
+call "%SRC%create_physbox_x86.bat"
+echo.
+echo create_physbox_x86.bat finished.
+echo All scripts completed.
