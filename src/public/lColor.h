@@ -25,7 +25,8 @@ class LColor : public Color
         m_nTableReference = luaL_ref( L, LUA_REGISTRYINDEX );
     }
 
-    Vector &ToVector() const
+    // By value: returning a reference to the temporary dangled (MSVC only warned)
+    Vector ToVector() const
     {
         return Vector( r(), g(), b() );
     }
@@ -45,8 +46,8 @@ LUALIB_API bool lua_iscolor( lua_State *L, int narg );
 /*
 ** push functions (C -> stack)
 */
-LUA_API void( lua_pushcolor )( lua_State *L, lua_Color &clr );
-LUA_API void( lua_pushcolor )( lua_State *L, Color &clr );
+LUA_API void( lua_pushcolor )( lua_State *L, const lua_Color &clr );
+LUA_API void( lua_pushcolor )( lua_State *L, const Color &clr );
 
 LUALIB_API lua_Color &( luaL_checkcolor )( lua_State *L, int narg );
 LUALIB_API lua_Color &( luaL_optcolor )( lua_State *L, int narg, lua_Color def );

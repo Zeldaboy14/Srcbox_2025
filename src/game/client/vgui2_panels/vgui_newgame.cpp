@@ -71,7 +71,7 @@ private:
 	Button* Cancel;
 };
 
-ConVar close("close", "0", FCVAR_CLIENTDLL, "");
+ConVar newgame_close("close", "0", FCVAR_CLIENTDLL, "");	// the cvar is still "close"; the C++ name clashed with POSIX close()
 
 CNewGameDialog::CNewGameDialog(vgui::VPANEL parent)
 	: BaseClass(nullptr, "NewGameDialog")
@@ -152,7 +152,7 @@ INewGameDialog* newgamedialog = (INewGameDialog*)&g_NewGameDialog;
 void CNewGameDialog::OnTick()
 {
 	BaseClass::OnTick();
-	SetVisible(close.GetBool());
+	SetVisible(newgame_close.GetBool());
 }
 
 CON_COMMAND(OpenNewGameDialog, "")

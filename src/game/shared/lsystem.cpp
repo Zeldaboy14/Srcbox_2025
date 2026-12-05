@@ -71,6 +71,7 @@ LUA_BINDING_END( "integer", "The number of seconds since the application was sta
 
 LUA_BINDING_BEGIN( Systems, GetCountry, "library", "Get the country code of the user." )
 {
+#ifdef _WIN32
     char country[10];
 
     if ( GetLocaleInfo( LOCALE_USER_DEFAULT, LOCALE_SISO3166CTRYNAME, country, sizeof( country ) ) )
@@ -78,6 +79,18 @@ LUA_BINDING_BEGIN( Systems, GetCountry, "library", "Get the country code of the 
         lua_pushstring( L, country );
         return 1;
     }
+#else
+    // No locale API like Windows'; Steam's two-letter country code (what Garry's Mod returns)
+    if ( SteamUtils() )
+    {
+        const char *pszCountry = SteamUtils()->GetIPCountry();
+        if ( pszCountry && pszCountry[0] )
+        {
+            lua_pushstring( L, pszCountry );
+            return 1;
+        }
+    }
+#endif
 
     lua_pushnil( L );
     return 1;

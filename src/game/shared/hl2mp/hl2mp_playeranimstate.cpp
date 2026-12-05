@@ -109,7 +109,7 @@ Activity CHL2MPPlayerAnimState::TranslateActivity( Activity actDesired )
     {
         translateActivity =
             pPlayer->GetActiveWeapon()->ActivityOverride(
-                translateActivity, false );
+                translateActivity, NULL );	// a bool* (MSVC took false as a null pointer)
     }
 
     return translateActivity;

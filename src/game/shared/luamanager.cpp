@@ -12,7 +12,7 @@
 #include "steam/isteamfriends.h"
 #include "networkstringtabledefs.h"
 #ifdef CLIENT_DLL
-#include <scripted_controls\scriptedclientluapanel.h>
+#include <scripted_controls/scriptedclientluapanel.h>
 #include <vgui_int.h>
 #include "ienginevgui.h"
 #endif
@@ -917,7 +917,25 @@ static const luaL_Reg base_funcs[] = {
     { "LuaLogToFile", luasrc_LuaLogToFile },
     { NULL, NULL } };
 
-static CUtlStringMap< HMODULE > g_ModulesToUnload;
+#ifndef _WIN32
+#define strtok_s strtok_r	// same arguments
+#endif
+
+// Binary modules: LoadLibrary on Windows, dlopen on Linux
+#ifdef _WIN32
+typedef HMODULE LuaModule_t;
+#define LuaModule_Load( pszPath )				LoadLibrary( pszPath )
+#define LuaModule_GetProc( hModule, pszName )	GetProcAddress( hModule, pszName )
+#define LuaModule_Free( hModule )				FreeLibrary( hModule )
+#else
+#include <dlfcn.h>
+typedef void *LuaModule_t;
+#define LuaModule_Load( pszPath )				dlopen( pszPath, RTLD_NOW | RTLD_LOCAL )
+#define LuaModule_GetProc( hModule, pszName )	dlsym( hModule, pszName )
+#define LuaModule_Free( hModule )				dlclose( hModule )
+#endif
+
+static CUtlStringMap< LuaModule_t > g_ModulesToUnload;
 
 /// <summary>
 /// Loads the specified module and calls the experiment_open function.
@@ -927,13 +945,21 @@ static CUtlStringMap< HMODULE > g_ModulesToUnload;
 /// <param name="L"></param>
 static int LoadAndInitModule( lua_State *L )
 {
-#ifdef _WIN32
     const char *moduleName = luaL_checkstring( L, 1 );
     const char *modulePath = luaL_checkstring( L, 2 );
 
     lua_settop( L, 0 );  // Clear the stack
 
-    HMODULE hModule = LoadLibrary( modulePath );
+#ifdef _WIN32
+    LuaModule_t hModule = LuaModule_Load( modulePath );
+#else
+    char szModulePath[MAX_PATH];
+    V_strncpy( szModulePath, modulePath, sizeof( szModulePath ) );
+    V_FixSlashes( szModulePath, '/' );
+    LuaModule_t hModule = LuaModule_Load( szModulePath );
+    if ( !hModule )
+        DevWarning( "dlopen: %s\n", dlerror() );
+#endif
 
     if ( !hModule )
     {
@@ -941,7 +967,7 @@ static int LoadAndInitModule( lua_State *L )
         return 0;
     }
 
-    module_open_func open = ( module_open_func )GetProcAddress( hModule, "experiment_open" );
+    module_open_func open = ( module_open_func )LuaModule_GetProc( hModule, "experiment_open" );
     int nReturnValues = 0;
 
     if ( open )
@@ -951,12 +977,12 @@ static int LoadAndInitModule( lua_State *L )
     }
     else
     {
-        module_open_func_compat open = ( module_open_func_compat )GetProcAddress( hModule, "gmod13_open" );
+        module_open_func_compat open = ( module_open_func_compat )LuaModule_GetProc( hModule, "gmod13_open" );
 
         if ( !open )
         {
             DevWarning( "Failed to find experiment_open (or gmod13_open) in module: %s\n", modulePath );
-            FreeLibrary( hModule );
+            LuaModule_Free( hModule );
             return 0;
         }
 
@@ -971,9 +997,6 @@ static int LoadAndInitModule( lua_State *L )
     }
 
     g_ModulesToUnload[modulePath] = hModule;
-#else
-    DevWarning( "Module loading is not yet supported on this platform.\n" );
-#endif
 
     return nReturnValues;
 }
@@ -984,18 +1007,18 @@ static int luasrc_UnloadLoadedModules( lua_State *L )
     for ( int i = 0; i < nCount; ++i )
     {
         const char *modulePath = g_ModulesToUnload.String( i );
-        HMODULE hModule = g_ModulesToUnload[i];
+        LuaModule_t hModule = g_ModulesToUnload[i];
 
-        module_close_func close = ( module_close_func )GetProcAddress( hModule, "experiment_close" );
+        module_close_func close = ( module_close_func )LuaModule_GetProc( hModule, "experiment_close" );
 
         if ( close )
         {
             close( L );
-            FreeLibrary( hModule );
+            LuaModule_Free( hModule );
         }
         else
         {
-            module_close_func_compat close = ( module_close_func_compat )GetProcAddress( hModule, "gmod13_close" );
+            module_close_func_compat close = ( module_close_func_compat )LuaModule_GetProc( hModule, "gmod13_close" );
 
             // Create a compatibility Lua state for loading modules
             lua_StateWithCompat *LCompat = CreateLuaStateWithCompat( L );
@@ -1003,14 +1026,14 @@ static int luasrc_UnloadLoadedModules( lua_State *L )
             if ( close )
             {
                 close( LCompat );
-                FreeLibrary( hModule );
+                LuaModule_Free( hModule );
 
                 DevMsg( "Unloaded GMOD13 binary module: %s\n", modulePath );
             }
             else
             {
                 DevWarning( "Failed to find experiment_close (or gmod13_close) in module: %s\n", modulePath );
-                FreeLibrary( hModule );
+                LuaModule_Free( hModule );
                 free( LCompat );
                 continue;
             }

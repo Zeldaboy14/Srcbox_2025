@@ -6,7 +6,9 @@
 //
 //=============================================================================//
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <stdio.h>
 #include "utlbuffer.h"
@@ -18,6 +20,9 @@
 #include "tier0/memdbgon.h"
 
 using namespace vgui;
+
+// Builds the GoldSrc-style logo WAD from a Windows DIB; Windows only.
+#ifdef _WIN32
 
 #define	TYP_LUMPY		64				// 64 + grab command number
 
@@ -280,3 +285,11 @@ void UpdateLogoWAD( void *phdib, int r, int g, int b )
 	}
 
 }
+
+#else // !_WIN32
+
+void UpdateLogoWAD( void *phdib, int r, int g, int b )
+{
+}
+
+#endif // _WIN32

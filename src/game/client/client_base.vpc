@@ -1340,7 +1340,8 @@ $Project
         $Lib    "libpng"	[$WINDOWS]
         $ImpLib	"$SRCDIR\..\game\$GAMENAME\bin$PLATSUBDIR\libpng"	[$POSIX]
         $Lib    "bass"	[$WINDOWS]
-        $ImpLib	"$LIBPUBLIC\bass"	[$POSIX]	// needs libbass.so (un4seen BASS for Linux) in lib/public/linux64
+        $ImpLib	"$LIBPUBLIC\bass"	[$POSIX]	// libbass.so (un4seen BASS for Linux) in lib/public/linux64
+        $ImpLib	"$LIBPUBLIC\discord-rpc"	[$POSIX]	// libdiscord-rpc.so in lib/public/linux64
  	}
 
 }

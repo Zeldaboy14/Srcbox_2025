@@ -257,13 +257,18 @@
 ** the libraries, you may want to use the following definition (define
 ** LUA_BUILD_AS_DLL to get it).
 */
-#if defined( LUA_BUILD_AS_DLL ) /* { */
+#if defined( LUA_BUILD_AS_DLL ) && defined( _WIN32 ) /* { */
 
 #if defined( LUA_CORE ) || defined( LUA_LIB ) /* { */
 #define LUA_API __declspec( dllexport )
 #else /* }{ */
 #define LUA_API __declspec( dllimport )
 #endif /* } */
+
+#elif defined( LUA_BUILD_AS_DLL ) && defined( __GNUC__ ) /* }{ */
+
+/* Srcbox: liblua54.so on Linux; the projects build with -fvisibility=hidden */
+#define LUA_API __attribute__( ( visibility( "default" ) ) ) extern
 
 #else /* }{ */
 

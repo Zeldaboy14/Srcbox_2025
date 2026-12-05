@@ -226,7 +226,7 @@ void CSMG_Silenced::PrimaryAttack( void )
 		pOwner->ViewPunchReset();
 	}
 
-	BaseClass::BaseClass::PrimaryAttack();
+	CBaseHL2MPCombatWeapon::PrimaryAttack();	// was BaseClass::BaseClass (private there; GCC enforces it)
 
 	// Add an accuracy penalty which can move past our maximum penalty time if we're really spastic
 	m_flAccuracyPenalty += SMG_ACCURACY_SHOT_PENALTY_TIME;
@@ -297,7 +297,7 @@ void CSMG_Silenced::ItemBusyFrame( void )
 //-----------------------------------------------------------------------------
 void CSMG_Silenced::ItemPostFrame( void )
 {
-	BaseClass::BaseClass::ItemPostFrame();
+	CBaseHL2MPCombatWeapon::ItemPostFrame();
 
 	if ( m_bInReload )
 		return;

@@ -240,7 +240,7 @@ void CWeaponPistol_Terror::PrimaryAttack( void )
 		pOwner->ViewPunchReset();
 	}
 
-	BaseClass::BaseClass::PrimaryAttack();
+	CBaseHL2MPCombatWeapon::PrimaryAttack();	// was BaseClass::BaseClass (private there; GCC enforces it)
 
 	// Add an accuracy penalty which can move past our maximum penalty time if we're really spastic
 	m_flAccuracyPenalty += PISTOL_ACCURACY_SHOT_PENALTY_TIME;
@@ -312,7 +312,7 @@ void CWeaponPistol_Terror::ItemBusyFrame( void )
 //-----------------------------------------------------------------------------
 void CWeaponPistol_Terror::ItemPostFrame( void )
 {
-	BaseClass::BaseClass::ItemPostFrame();
+	CBaseHL2MPCombatWeapon::ItemPostFrame();
 
 	if ( m_bInReload )
 		return;

@@ -67,6 +67,8 @@ $Configuration
         $DisableSpecificWarnings	"$BASE;4127"
 
         "$CompileAs"    "Compile as C Code (/TC)"
+        // VPC's ninja output builds every source with g++; make these C on Linux too
+        $GCC_ExtraCompilerFlags "$BASE -x c -std=gnu99" [$POSIX]
     }
 
     $Linker
@@ -127,7 +129,8 @@ $Project "luasocket"
         $File	"src/unixdgram.h"
         $File	"src/unixstream.h"
         $File	"src/usocket.h"
-        $File	"src/wsocket.c"
+        $File	"src/usocket.c"	[$POSIX]
+        $File	"src/wsocket.c"	[$WINDOWS]
         $File	"src/wsocket.h"
     }
 

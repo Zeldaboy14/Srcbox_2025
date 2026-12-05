@@ -260,7 +260,7 @@ private:
 //  CWeaponPortalGun class
 //----------------------------------------------------------------------------------------------------------------------------------------------------------
 
-extern class CGrabControllerPortalGun;
+class CGrabControllerPortalGun;
 
 #ifdef CLIENT_DLL
 #define CWeaponPortalGun C_WeaponPortalGun

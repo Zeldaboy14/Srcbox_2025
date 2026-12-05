@@ -32,7 +32,11 @@
 #error MinHook supports only x86 and x64 systems.
 #endif
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include "../thirdparty/minhook/posix/minhook_posix_compat.h"	// Srcbox: Linux port (thirdparty/minhook/posix)
+#endif
 
 // MinHook Error Codes.
 typedef enum MH_STATUS

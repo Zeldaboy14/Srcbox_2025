@@ -35,7 +35,14 @@
 #include "tier1/lzmaDecoder.h"
 
 #include "MinHook.h"
+#include "srcbox_winshim.h"	// Linux: __fastcall
 #undef CreateEvent
+
+#ifndef _WIN32
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#endif
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -106,9 +113,15 @@ static void ClearPropColors()
 // in the TF2 layout, which has no color. BSPCOMPAT_BYPASS_ATTRIBUTE tells the
 // redirect to leave this open alone. Maps in VPKs (no file path) go through the
 // filesystem instead.
+// On Linux there's no file redirect yet (bsp_compat's hooks are Windows-only), so the
+// original map is simply read with open/pread.
 struct SPCMFile_t
 {
+#ifdef _WIN32
 	HANDLE			m_hFile;
+#else
+	int				m_nFD;
+#endif
 	FileHandle_t	m_hFSFile;
 	unsigned int	m_nSize;
 };
@@ -119,6 +132,7 @@ static SPCMFile_t *OpenOriginalMap( const char *pszMapFile )
 	if ( filesystem->RelativePathToFullPath( pszMapFile, "GAME", szFullPath, sizeof( szFullPath ) ) && szFullPath[0] &&
 		 !V_stricmp( V_GetFileExtension( szFullPath ) ? V_GetFileExtension( szFullPath ) : "", "bsp" ) )
 	{
+#ifdef _WIN32
 		HANDLE hFile = CreateFileA( szFullPath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
 			FILE_ATTRIBUTE_NORMAL | BSPCOMPAT_BYPASS_ATTRIBUTE, NULL );
 		if ( hFile != INVALID_HANDLE_VALUE )
@@ -134,6 +148,22 @@ static SPCMFile_t *OpenOriginalMap( const char *pszMapFile )
 			}
 			CloseHandle( hFile );
 		}
+#else
+		int nFD = open( szFullPath, O_RDONLY | O_CLOEXEC );
+		if ( nFD >= 0 )
+		{
+			struct stat st;
+			if ( fstat( nFD, &st ) == 0 && st.st_size < 0x7FFFFFFF )
+			{
+				SPCMFile_t *pFile = new SPCMFile_t;
+				pFile->m_nFD = nFD;
+				pFile->m_hFSFile = FILESYSTEM_INVALID_HANDLE;
+				pFile->m_nSize = (unsigned int)st.st_size;
+				return pFile;
+			}
+			close( nFD );
+		}
+#endif
 	}
 
 	FileHandle_t hFSFile = filesystem->Open( pszMapFile, "rb", "GAME" );
@@ -141,7 +171,11 @@ static SPCMFile_t *OpenOriginalMap( const char *pszMapFile )
 		return NULL;
 
 	SPCMFile_t *pFile = new SPCMFile_t;
+#ifdef _WIN32
 	pFile->m_hFile = INVALID_HANDLE_VALUE;
+#else
+	pFile->m_nFD = -1;
+#endif
 	pFile->m_hFSFile = hFSFile;
 	pFile->m_nSize = filesystem->Size( hFSFile );
 	return pFile;
@@ -149,8 +183,13 @@ static SPCMFile_t *OpenOriginalMap( const char *pszMapFile )
 
 static void CloseMap( SPCMFile_t *pFile )
 {
+#ifdef _WIN32
 	if ( pFile->m_hFile != INVALID_HANDLE_VALUE )
 		CloseHandle( pFile->m_hFile );
+#else
+	if ( pFile->m_nFD >= 0 )
+		close( pFile->m_nFD );
+#endif
 	else
 		filesystem->Close( pFile->m_hFSFile );
 	delete pFile;
@@ -158,6 +197,7 @@ static void CloseMap( SPCMFile_t *pFile )
 
 static bool ReadAt( SPCMFile_t *pFile, unsigned int nOffset, void *pDest, int nSize )
 {
+#ifdef _WIN32
 	if ( pFile->m_hFile != INVALID_HANDLE_VALUE )
 	{
 		OVERLAPPED ov;
@@ -166,6 +206,10 @@ static bool ReadAt( SPCMFile_t *pFile, unsigned int nOffset, void *pDest, int nS
 		DWORD nRead = 0;
 		return ReadFile( pFile->m_hFile, pDest, nSize, &nRead, &ov ) && nRead == (DWORD)nSize;
 	}
+#else
+	if ( pFile->m_nFD >= 0 )
+		return pread( pFile->m_nFD, pDest, nSize, nOffset ) == nSize;
+#endif
 
 	filesystem->Seek( pFile->m_hFSFile, nOffset, FILESYSTEM_SEEK_HEAD );
 	return filesystem->Read( pDest, nSize, pFile->m_hFSFile ) == nSize;
@@ -247,7 +291,7 @@ static void LoadPropColors( const char *pszMapFile )
 		SPCM_STATUS( "%s: couldn't open the map file", pszMapFile );
 		return;
 	}
-	SPCM_STATUS( "%s: opened (%s), %u bytes", pszMapFile, hFile->m_hFile != INVALID_HANDLE_VALUE ? "original file" : "through the filesystem", hFile->m_nSize );
+	SPCM_STATUS( "%s: opened (%s), %u bytes", pszMapFile, hFile->m_hFSFile == FILESYSTEM_INVALID_HANDLE ? "original file" : "through the filesystem", hFile->m_nSize );
 
 	unsigned int nFileSize = hFile->m_nSize;
 
@@ -638,6 +682,26 @@ static void __fastcall Detour_DrawStaticPropShadows( IStudioRender *pThis SPCM_E
 // This keeps the slots in step with istudiorender.h (including MSVC's reversed
 // ordering of overloads) without hard-coding numbers.
 //-----------------------------------------------------------------------------
+#ifndef _WIN32
+// GCC / Clang (Itanium C++ ABI): a pointer to a virtual member function holds
+// 1 + the vtable byte offset of the slot (odd); a non-virtual one holds the address (even).
+template < typename PMF >
+static int GetVTableIndex( PMF pmf )
+{
+	struct ItaniumPMF_t
+	{
+		intptr_t m_nPtr;
+		intptr_t m_nAdj;
+	};
+	static_assert( sizeof( PMF ) == sizeof( ItaniumPMF_t ), "unexpected member function pointer size" );
+
+	ItaniumPMF_t raw;
+	memcpy( &raw, &pmf, sizeof( raw ) );
+	if ( raw.m_nAdj != 0 || !( raw.m_nPtr & 1 ) )
+		return -1;
+	return (int)( ( raw.m_nPtr - 1 ) / (intptr_t)sizeof( void * ) );
+}
+#else
 template < typename PMF >
 static int GetVTableIndex( PMF pmf )
 {
@@ -682,6 +746,7 @@ static int GetVTableIndex( PMF pmf )
 
 	return -1;
 }
+#endif // _WIN32
 
 void StaticPropColorMod_Install( CreateInterfaceFn appSystemFactory )
 {
@@ -701,10 +766,20 @@ void StaticPropColorMod_Install( CreateInterfaceFn appSystemFactory )
 	// (the same slots on x86: the vtable layout doesn't depend on pointer size)
 	int nDrawSlot = GetVTableIndex( &IStudioRender::DrawModelStaticProp );
 	int nShadowSlot = GetVTableIndex( &IStudioRender::DrawStaticPropShadows );
+#ifdef _WIN32
 	if ( nDrawSlot < 0 )
 		nDrawSlot = 30;
 	if ( nShadowSlot < 0 )
 		nShadowSlot = 32;
+#else
+	// GCC's vtable differs from MSVC's (two destructor slots, no overload reordering),
+	// so the Windows slot numbers mean nothing here; the ABI always gives us the index
+	if ( nDrawSlot < 0 || nShadowSlot < 0 )
+	{
+		Warning( "Static prop colors: couldn't find the IStudioRender vtable slots\n" );
+		return;
+	}
+#endif
 
 	MH_STATUS status = MH_Initialize();
 	if ( status != MH_OK && status != MH_ERROR_ALREADY_INITIALIZED )

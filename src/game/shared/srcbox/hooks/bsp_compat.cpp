@@ -59,7 +59,9 @@
 // GetFileSize(Ex), GetFileInformationByHandle(Ex), CloseHandle,
 // GetFileAttributes(Ex)W/A, FindFirstFileExW/A, FindNextFileW/A, FindClose.
 // Untracked handles pass straight through. Other files inside VPKs aren't
-// redirected.
+// redirected. On Linux the same hooks are reached from libc calls instead
+// ( fopen, stat, opendir, ... in filesystem_stdio.so and engine.so ), see
+// "Linux: the same redirect, reached through libc".
 //
 // The same hooks serve Garry's Mod addons (.gma) mounted in place; see
 // gma_mount.cpp.
@@ -75,6 +77,20 @@
 #include "tier0/icommandline.h"
 
 #include "MinHook.h"
+#include "srcbox_winshim.h"	// Linux: __fastcall, look-alikes
+#ifndef _WIN32
+#include "srcbox_win32file.h"	// Linux: the Win32 file API the redirect is written against, emulated
+#include <stdio.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <dirent.h>
+#include <dlfcn.h>
+#include <limits.h>
+#include <strings.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#endif
 #undef CreateEvent
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -1211,9 +1227,9 @@ static int FixIntegerHDRCubemaps( BCReadFn_t pfnRead, void *pContext, const BCLu
 		nFixed++;
 	}
 
-	if ( nFixed )
-		//DevMsg( "BSP compat: %s: converted %d integer HDR cubemaps\n", pszName, nFixed );
-	return nFixed;
+	//if ( nFixed )
+	//	DevMsg( "BSP compat: %s: converted %d integer HDR cubemaps\n", pszName, nFixed );
+	return nFixed;	// ( the if above used to swallow this return when the DevMsg was commented out )
 }
 
 static BCVirtualMap_t *BuildVirtualMap( BCReadFn_t pfnRead, void *pContext, bc_int64 nFileSize, const char *pszName )
@@ -3629,12 +3645,19 @@ static BOOL WINAPI Hook_FindClose( HANDLE hFind )
 // on the stack; a map with more would overwrite the stack.
 // Not handled natively: the 'thin' brushside byte of ASW/P2/CS:GO maps in VPKs.
 //
-// Signatures and offsets are from the TF2 SDK's engine.dll, x64 and x86 builds.
-// Each signature must match exactly once and each patch checks the bytes it
-// replaces, so a different engine build skips what it doesn't recognize instead
-// of corrupting it.
+// Signatures and offsets are from the TF2 SDK's engine.dll, x64 and x86 builds,
+// and its Linux engine.so ( x64 ). Each signature must match exactly once and
+// each patch checks the bytes it replaces, so a different engine build skips
+// what it doesn't recognize instead of corrupting it.
+//
+// Linux: the same hooks and version patches, except for the static prop reader.
+// engine.so picks it with a jump table on ( version - 4 ) like x86 engine.dll,
+// but with no padding after the table to give version 11 an entry; instead
+// Mod_GameLumpVersion is hooked to answer 10 for the static prop lump while the
+// props being read are converted ( they come out in TF2's v10 layout, which is
+// the 72-byte read ), see Detour_GameLumpVersion.
 //-----------------------------------------------------------------------------
-#ifdef _WIN32
+#if defined( _WIN32 ) || defined( PLATFORM_64BITS )
 
 // Member functions are hooked as __fastcall: on x64 that is the only calling
 // convention; on x86 it matches __thiscall when the (unused) edx is declared.
@@ -3672,6 +3695,42 @@ static bool BCParsePattern( const char *pszPattern, unsigned char *pBytes, bool 
 	return nLen > 0;
 }
 
+#ifndef _WIN32
+// The one place in the module's code that matches, or NULL (none, or more than one)
+static unsigned char *BCFindPattern( HMODULE hModule, const char *pszPattern )
+{
+	unsigned char bytes[64];
+	bool wild[64];
+	int nLen;
+	if ( !hModule || !BCParsePattern( pszPattern, bytes, wild, ARRAYSIZE( bytes ), nLen ) )
+		return NULL;
+
+	// the module's executable segments
+	SrcboxCodeRange_t ranges[8];
+	const int nRanges = Srcbox_GetModuleCodeRanges( hModule, ranges, ARRAYSIZE( ranges ) );
+	unsigned char *pFound = NULL;
+	for ( int r = 0; r < nRanges; r++ )
+	{
+		if ( ranges[r].m_nSize < (size_t)nLen )
+			continue;
+		unsigned char *pEnd = ranges[r].m_pStart + ranges[r].m_nSize - nLen;
+		for ( unsigned char *p = ranges[r].m_pStart; p <= pEnd; p++ )
+		{
+			if ( p[0] != bytes[0] )
+				continue;
+			int i = 1;
+			while ( i < nLen && ( wild[i] || p[i] == bytes[i] ) )
+				i++;
+			if ( i < nLen )
+				continue;
+			if ( pFound )
+				return NULL;	// not unique
+			pFound = p;
+		}
+	}
+	return pFound;
+}
+#else
 // The one place in the module's code that matches, or NULL (none, or more than one)
 static unsigned char *BCFindPattern( HMODULE hModule, const char *pszPattern )
 {
@@ -3714,8 +3773,21 @@ static unsigned char *BCFindPattern( HMODULE hModule, const char *pszPattern )
 	}
 	return pFound;
 }
+#endif
 
-#ifdef PLATFORM_64BITS
+#if !defined( _WIN32 )
+// Linux engine.so ( bin/linux64 of the same SDK build ); found from their strings
+// ( "Really old map format!", "Map [%s] has incorrect BSP version", "CMapLoadHelper::Init,
+// map %s has wrong version", "  Mod_LoadWorldlights" ) and their callers
+#define BCSIG_GAMELUMPVERSION		"48 63 05 ? ? ? ? 48 8D 0C 80 48 89 C2 48 8B 05 ? ? ? ? 48 8D 44 88 EC EB 10 0F 1F 40 00 48 89 C1 48 83 E8 14 39 78 14 74 0C 83 EA 01 79 EF 31 C0 C3 0F 1F 40 00 0F B7 41 06 C3"
+#define BCSIG_UTLBUFFER_GET			"85 D2 7F 04 C3 0F 1F 00 55 48 89 E5 41 55 49 89 F5 89 D6 41 54 49 89 FC"
+#define BCSIG_UNSERIALIZE_PROPS		"55 48 89 E5 41 57 41 56 41 55 41 54 53 48 89 FB BF 70 72 70 73 48 81 EC B8 00 00 00"
+#define BCSIG_LOAD_WORLDLIGHTS		"48 8B 0D ? ? ? ? 48 C7 81 38 01 00 00 00 00 00 00 48 63 07 85 C0 0F 84 ? ? ? ? 48"
+#define BCSIG_CRC_MAPFILE			"55 48 89 E5 41 57 41 56 49 89 FE 41 55 41 54 49 89 F4 53 48 8D B5 B8 F7 FF FF 4C 89 E7 48 81 EC"
+#define BCSIG_MD5_MAPFILE			"55 48 89 E5 41 57 41 56 41 55 41 54 49 89 F4 53 48 8D B5 58 F7 FF FF 48 81 EC A8 08 00 00 48 89"
+#define BCSIG_MAPLOADHELPER_INIT	"55 BA 0C 04 00 00 48 89 E5 41 54 49 89 F4 31 F6 53 48 89 FB 48 8D 3D ? ? ? ? 48"
+#define BCSIG_MAPLOADHELPER_INITMEM	"55 48 89 E5 41 55 41 89 D5 BA 0C 04 00 00 41 54 49 89 F4 31 F6 53 48 89 FB 48 8D 3D"
+#elif defined( PLATFORM_64BITS )
 #define BCSIG_GAMELUMPVERSION		"44 8B 0D ? ? ? ? 41 83 E9 01 49 63 D1"
 #define BCSIG_UTLBUFFER_GET			"45 85 C0 0F 8E ? ? ? ? 48 89 5C 24 ? 48 89 74 24"
 #define BCSIG_UNSERIALIZE_PROPS		"48 89 54 24 ? 55 56 57 41 56 48 8D AC 24"
@@ -3737,7 +3809,7 @@ static unsigned char *BCFindPattern( HMODULE hModule, const char *pszPattern )
 #endif
 
 // engine.dll's CUtlBuffer (the same layout as tier1's; checked against CUtlBuffer::Get)
-// Offsets: x64 / x86
+// Offsets: x64 / x86 ( Linux engine.so: the x64 ones, checked against CStaticPropMgr::UnserializeModels )
 struct BCEngineUtlBuffer_t
 {
 	unsigned char	*m_pMemory;			// 0x00 / 0x00
@@ -3755,7 +3827,8 @@ struct BCEngineUtlBuffer_t
 };
 
 // engine.dll's CMapLoadHelper (checked against its constructor; x64 pads before the
-// first pointer, x86 doesn't). Offsets: x64 / x86
+// first pointer, x86 doesn't). Offsets: x64 / x86 ( Linux engine.so: the x64 ones,
+// checked against its constructor and Mod_LoadWorldlights )
 struct BCEngineMapLoadHelper_t
 {
 	int				m_nLumpSize;		// 0x00 / 0x00
@@ -3839,6 +3912,18 @@ static void __fastcall Detour_UnserializeProps( void *pThis BC_EDX, void *pBuffe
 	s_nPropReaderThread = 0;
 }
 
+#ifndef _WIN32
+// Linux: while converted props are read, the static prop lump reads as version 10,
+// which sends every prop through the 72-byte CUtlBuffer::Get ( see the top of this
+// section ). s_pfnGameLumpVersion is the original here.
+static int __cdecl Detour_GameLumpVersion( int nLumpID )
+{
+	if ( nLumpID == BC_GAMELUMP_SPRP && s_nPropReaderThread && s_nPropReaderThread == GetCurrentThreadId() )
+		return 10;
+	return s_pfnGameLumpVersion( nLumpID );
+}
+#endif
+
 static void __cdecl Detour_LoadWorldlights( void *pLoadHelper, bool bIsHDR )
 {
 	BCEngineMapLoadHelper_t *pHelper = (BCEngineMapLoadHelper_t *)pLoadHelper;
@@ -3921,7 +4006,14 @@ struct BCEnginePatch_t
 
 static BCEnginePatch_t s_EnginePatches[] =
 {
-#ifdef PLATFORM_64BITS
+#if !defined( _WIN32 )
+	// Linux: no prop reader patch ( Mod_GameLumpVersion is hooked instead, see Detour_GameLumpVersion )
+	{ "CStaticPropMgr: lump versions 7-11",		NULL, 0,     "", "", 0 },
+	{ "CRC_MapFile: version 21",				NULL, 0xA5,  "\x83\xF8\x01", "\x83\xF8\x02", 3 },	// cmp eax,1 -> 2 (version - 19)
+	{ "MD5_MapFile: version 21",				NULL, 0xCA,  "\x83\xF8\x01", "\x83\xF8\x02", 3 },
+	{ "CMapLoadHelper::Init: version 21",		NULL, 0x1B1, "\x83\xF8\x01", "\x83\xF8\x02", 3 },
+	{ "CMapLoadHelper::InitFromMemory: version 21", NULL, 0xC8,  "\x83\xF8\x01", "\x83\xF8\x02", 3 },
+#elif defined( PLATFORM_64BITS )
 	{ "CStaticPropMgr: lump versions 7-11",		NULL, 0xCF,  "\x83\xF9\x03\x74\x28", "\x83\xF9\x05\x78\x28", 5 },	// cmp ecx,3 / je  ->  cmp ecx,5 / js
 	{ "CRC_MapFile: version 21",				NULL, 0xBC,  "\x83\xF8\x01", "\x83\xF8\x02", 3 },	// cmp eax,1 -> 2 (version - 19)
 	{ "MD5_MapFile: version 21",				NULL, 0xF6,  "\x83\xF8\x01", "\x83\xF8\x02", 3 },
@@ -4092,7 +4184,9 @@ static bool InstallEngineSupport()
 	{
 		if ( CreateEngineHook( pProps, (void *)&Detour_UnserializeProps, (void **)&s_pfnUnserializeProps, "CStaticPropMgr::UnserializeModels" ) )
 		{
-#ifdef PLATFORM_64BITS
+#if !defined( _WIN32 )
+			bProps = CreateEngineHook( (unsigned char *)s_pfnGameLumpVersion, (void *)&Detour_GameLumpVersion, (void **)&s_pfnGameLumpVersion, "Mod_GameLumpVersion" );
+#elif defined( PLATFORM_64BITS )
 			bProps = ApplyEnginePatch( s_EnginePatches[BCPATCH_PROPS] );
 #else
 			bProps = ApplyPropJumpTablePatch( pProps );
@@ -4109,7 +4203,11 @@ static bool InstallEngineSupport()
 
 	// version 21: only with the header fix, or an L4D2 lump table would be read as it is
 	bool bV21 = false;
-#ifdef PLATFORM_64BITS
+#if !defined( _WIN32 )
+	// lea rdi, s_MapHeader (the memset at the top of CMapLoadHelper::Init)
+	if ( pInit && pInit[0x14] == 0x48 && pInit[0x15] == 0x8D && pInit[0x16] == 0x3D )
+		s_pEngineMapHeader = (int *)( pInit + 0x14 + 7 + *(const int *)( pInit + 0x17 ) );
+#elif defined( PLATFORM_64BITS )
 	// lea rcx, s_MapHeader (the memset at the top of CMapLoadHelper::Init)
 	if ( pInit && pInit[0x2C] == 0x48 && pInit[0x2D] == 0x8D && pInit[0x2E] == 0x0D )
 		s_pEngineMapHeader = (int *)( pInit + 0x2C + 7 + *(const int *)( pInit + 0x2F ) );
@@ -4162,13 +4260,15 @@ static void RemoveEngineSupport()
 static bool InstallEngineSupport() { return false; }
 static void RemoveEngineSupport() {}
 
-#endif // _WIN32
+#endif // _WIN32 || PLATFORM_64BITS
 
 //-----------------------------------------------------------------------------
 // Install / shutdown. client.dll and server.dll both call these; the first to
 // install owns the hooks (marked with an environment variable in this process).
 //-----------------------------------------------------------------------------
 #define BSPCOMPAT_INSTALLED_VAR "SRCBOX_BSP_REDIRECT"
+
+#ifdef _WIN32
 
 struct BCHook_t
 {
@@ -4359,6 +4459,790 @@ static int AdoptOpenVPKHandles( int *pnOpen = NULL, bool bAdopt = true, int *pnM
 	return nAdopted;
 }
 
+#else // !_WIN32
+
+//-----------------------------------------------------------------------------
+// Linux: the same redirect, reached through libc
+//
+// filesystem_stdio.so and engine.so read files through libc, not a Windows-like
+// API, so their imports ( GOT ) of the libc calls below are pointed at front
+// hooks that turn each call into the Windows-shaped one the redirect above
+// answers. The Win32 calls the redirect itself makes ( s_pfn*, and gma_mount.cpp's )
+// are emulated on POSIX by engine/srcbox_win32file_posix.cpp.
+//  - fopen / fopen64 for reading a map, a model file, a VPK chunk or a file under
+//    the addon mount: if the redirect tracks the handle Hook_CreateFileW gives,
+//    the caller gets a FILE* from fopencookie whose reads, seeks and close go
+//    through Hook_ReadFile, Hook_SetFilePointerEx and Hook_CloseHandle; if not,
+//    the real fopen runs
+//  - fileno_unlocked / __fxstat64 on such a FILE*: its view's size
+//  - open / open64 for reading: a memfd holding the view
+//  - __xstat / __xstat64 / __lxstat / __lxstat64 / access / realpath:
+//    Hook_GetFileAttributesExW ( view sizes, made-up model files, maps in VPKs, addons )
+//  - opendir / readdir64 / closedir / scandir / scandir64 under the addon mount:
+//    GMAMount_FindFirst
+// libtier0.so is never patched ( see Srcbox_PatchImport ). VPK chunks the
+// filesystem opened before the hooks went in keep reading the original bytes:
+// a FILE* can't be adopted the way a Windows handle is ( AdoptOpenVPKHandles ).
+//-----------------------------------------------------------------------------
+static bool s_bOwnsHooks = false;
+static bool s_bAddonHooks = true;
+
+COMPILE_TIME_ASSERT( sizeof( struct stat ) == sizeof( struct stat64 ) );
+COMPILE_TIME_ASSERT( sizeof( struct dirent ) == sizeof( struct dirent64 ) );
+
+// The addon mount folder, '/' separated and lowercase ( set once GMAMount_Init has run )
+static char				s_szGMARoot[MAX_PATH * 2];
+static volatile int		s_nGMARootLen = 0;
+
+static void BCLinux_SetGMARoot()
+{
+	s_nGMARootLen = 0;
+	const wchar_t *pszRoot = GMAMount_GetRoot();
+	if ( !pszRoot || !pszRoot[0] )
+		return;
+	char sz[MAX_PATH * 2];
+	if ( !WideCharToMultiByte( CP_UTF8, 0, pszRoot, -1, sz, sizeof( sz ), NULL, NULL ) )
+		return;
+	for ( char *p = sz; *p; p++ )
+		*p = ( *p == '\\' ) ? '/' : (char)tolower( (unsigned char)*p );
+	V_strncpy( s_szGMARoot, sz, sizeof( s_szGMARoot ) );
+	s_nGMARootLen = (int)strlen( s_szGMARoot );
+}
+
+static bool BCLinux_UnderGMARoot( const char *pszPath )
+{
+	const int nRoot = s_nGMARootLen;
+	if ( !nRoot || !pszPath || !pszPath[0] )
+		return false;
+	char szAbs[MAX_PATH * 2];
+	if ( pszPath[0] != '/' )
+	{
+		if ( !getcwd( szAbs, sizeof( szAbs ) ) )
+			return false;
+		V_strncat( szAbs, "/", sizeof( szAbs ) );
+		V_strncat( szAbs, pszPath, sizeof( szAbs ) );
+		pszPath = szAbs;
+	}
+	return !strncasecmp( pszPath, s_szGMARoot, nRoot ) && ( !pszPath[nRoot] || pszPath[nRoot] == '/' );
+}
+
+// Paths the redirect may answer differently from the disk
+static bool BCLinux_IsRedirectPath( const char *pszPath, bool bVPK )
+{
+	if ( !pszPath || !pszPath[0] )
+		return false;
+	const size_t nLen = strlen( pszPath );
+	if ( nLen > 4 )
+	{
+		const char *pszExt = pszPath + nLen - 4;
+		if ( !strcasecmp( pszExt, ".bsp" ) || !strcasecmp( pszExt, ".mdl" ) || !strcasecmp( pszExt, ".vvd" ) || !strcasecmp( pszExt, ".vtx" ) ||
+			 ( bVPK && !strcasecmp( pszExt, ".vpk" ) ) )
+			return true;
+	}
+	return BCLinux_UnderGMARoot( pszPath );
+}
+
+// A Windows-shaped wide path, for the hooks above
+static bool BCLinux_ToWide( const char *pszPath, wchar_t *szOut )
+{
+	if ( !pszPath || MultiByteToWideChar( CP_UTF8, 0, pszPath, -1, szOut, MAX_PATH ) <= 0 )
+		return false;
+	for ( wchar_t *p = szOut; *p; p++ )
+	{
+		if ( *p == L'/' )
+			*p = L'\\';
+	}
+	return true;
+}
+
+// Opens pszPath through the redirect. Returns the handle if the redirect tracks
+// it ( its reads must go through the hooks ); INVALID_HANDLE_VALUE with *pbFailed
+// false when the real call should just run, or with *pbFailed true and errno set
+// when the path isn't there at all.
+static HANDLE BCLinux_OpenTracked( const char *pszPath, bool *pbFailed )
+{
+	*pbFailed = false;
+	wchar_t szWide[MAX_PATH];
+	if ( !BCLinux_ToWide( pszPath, szWide ) )
+		return INVALID_HANDLE_VALUE;
+
+	HANDLE hFile = Hook_CreateFileW( szWide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL );
+	if ( hFile == INVALID_HANDLE_VALUE )
+	{
+		const DWORD nError = GetLastError();
+		if ( IsNotFoundError( nError ) || nError == ERROR_ACCESS_DENIED )
+		{
+			*pbFailed = true;
+			errno = Srcbox_Win32ToErrno( nError );
+		}
+		return INVALID_HANDLE_VALUE;
+	}
+
+	AcquireSRWLockShared( &s_Lock );
+	const bool bTracked = ( FindTracked( hFile ) >= 0 );
+	ReleaseSRWLockShared( &s_Lock );
+	if ( bTracked )
+		return hFile;
+	Hook_CloseHandle( hFile );
+	return INVALID_HANDLE_VALUE;
+}
+
+//-----------------------------------------------------------------------------
+// FILE*s on tracked handles
+//-----------------------------------------------------------------------------
+struct BCCookie_t
+{
+	HANDLE	m_hFile;
+	FILE	*m_pFile;
+	int		m_fd;		// the emulated handle's descriptor, for fileno / fstat
+};
+
+static SRWLOCK					s_CookieLock = SRWLOCK_INIT;
+static CUtlVector< BCCookie_t * >	s_Cookies;
+static volatile LONG			s_nCookies = 0;
+
+static HANDLE BCLinux_FindCookieFile( FILE *pFile, int *pfd )
+{
+	if ( !s_nCookies || !pFile )
+		return NULL;
+	HANDLE hFile = NULL;
+	AcquireSRWLockShared( &s_CookieLock );
+	for ( int i = 0; i < s_Cookies.Count(); i++ )
+	{
+		if ( s_Cookies[i]->m_pFile == pFile )
+		{
+			hFile = s_Cookies[i]->m_hFile;
+			if ( pfd )
+				*pfd = s_Cookies[i]->m_fd;
+			break;
+		}
+	}
+	ReleaseSRWLockShared( &s_CookieLock );
+	return hFile;
+}
+
+static HANDLE BCLinux_FindCookieFD( int fd )
+{
+	if ( !s_nCookies || fd < 0 )
+		return NULL;
+	HANDLE hFile = NULL;
+	AcquireSRWLockShared( &s_CookieLock );
+	for ( int i = 0; i < s_Cookies.Count(); i++ )
+	{
+		if ( s_Cookies[i]->m_fd == fd )
+		{
+			hFile = s_Cookies[i]->m_hFile;
+			break;
+		}
+	}
+	ReleaseSRWLockShared( &s_CookieLock );
+	return hFile;
+}
+
+static ssize_t BCCookieRead( void *pCookie, char *pBuffer, size_t nSize )
+{
+	BCCookie_t *p = (BCCookie_t *)pCookie;
+	DWORD nRead = 0;
+	if ( !Hook_ReadFile( p->m_hFile, pBuffer, (DWORD)MIN( nSize, (size_t)0x40000000 ), &nRead, NULL ) )
+	{
+		errno = EIO;
+		return -1;
+	}
+	return (ssize_t)nRead;
+}
+
+static ssize_t BCCookieWrite( void *, const char *, size_t )
+{
+	errno = EBADF;
+	return -1;
+}
+
+static int BCCookieSeek( void *pCookie, off64_t *pnPos, int nWhence )
+{
+	BCCookie_t *p = (BCCookie_t *)pCookie;
+	LARGE_INTEGER nDistance, nNewPos;
+	nDistance.QuadPart = *pnPos;
+	const DWORD nMethod = ( nWhence == SEEK_SET ) ? FILE_BEGIN : ( nWhence == SEEK_CUR ) ? FILE_CURRENT : FILE_END;
+	if ( !Hook_SetFilePointerEx( p->m_hFile, nDistance, &nNewPos, nMethod ) )
+	{
+		errno = EINVAL;
+		return -1;
+	}
+	*pnPos = nNewPos.QuadPart;
+	return 0;
+}
+
+static int BCCookieClose( void *pCookie )
+{
+	BCCookie_t *p = (BCCookie_t *)pCookie;
+	AcquireSRWLockExclusive( &s_CookieLock );
+	if ( s_Cookies.FindAndFastRemove( p ) )
+		InterlockedDecrement( &s_nCookies );
+	ReleaseSRWLockExclusive( &s_CookieLock );
+	Hook_CloseHandle( p->m_hFile );
+	delete p;
+	return 0;
+}
+
+static FILE *BCLinux_OpenFILE( const char *pszPath, const char *pszMode, bool b64 )
+{
+	if ( pszPath && pszMode && pszMode[0] == 'r' && !strchr( pszMode, '+' ) && BCLinux_IsRedirectPath( pszPath, true ) )
+	{
+		const int nErrno = errno;
+		bool bFailed;
+		HANDLE hFile = BCLinux_OpenTracked( pszPath, &bFailed );
+		if ( bFailed )
+			return NULL;
+		if ( hFile != INVALID_HANDLE_VALUE )
+		{
+			BCCookie_t *pCookie = new BCCookie_t;
+			pCookie->m_hFile = hFile;
+			pCookie->m_fd = Srcbox_HandleToFD( hFile );
+			cookie_io_functions_t io = { BCCookieRead, BCCookieWrite, BCCookieSeek, BCCookieClose };
+			FILE *pFile = fopencookie( pCookie, "rb", io );
+			if ( !pFile )
+			{
+				delete pCookie;
+				Hook_CloseHandle( hFile );
+				errno = ENOMEM;
+				return NULL;
+			}
+			pCookie->m_pFile = pFile;
+			AcquireSRWLockExclusive( &s_CookieLock );
+			s_Cookies.AddToTail( pCookie );
+			InterlockedIncrement( &s_nCookies );
+			ReleaseSRWLockExclusive( &s_CookieLock );
+			errno = nErrno;
+			return pFile;
+		}
+		errno = nErrno;
+	}
+	return b64 ? fopen64( pszPath, pszMode ) : fopen( pszPath, pszMode );
+}
+
+static FILE *BCLinux_fopen( const char *pszPath, const char *pszMode )		{ return BCLinux_OpenFILE( pszPath, pszMode, false ); }
+static FILE *BCLinux_fopen64( const char *pszPath, const char *pszMode )	{ return BCLinux_OpenFILE( pszPath, pszMode, true ); }
+
+static int BCLinux_fileno_unlocked( FILE *pFile )
+{
+	int fd = -1;
+	if ( BCLinux_FindCookieFile( pFile, &fd ) && fd >= 0 )
+		return fd;
+	return fileno_unlocked( pFile );
+}
+
+static int BCLinux___fxstat64( int, int fd, struct stat64 *pSt )
+{
+	const int nResult = fstat64( fd, pSt );
+	if ( nResult == 0 )
+	{
+		HANDLE hFile = BCLinux_FindCookieFD( fd );
+		LARGE_INTEGER nSize;
+		if ( hFile && Hook_GetFileSizeEx( hFile, &nSize ) )
+		{
+			pSt->st_size = nSize.QuadPart;
+			pSt->st_blocks = ( nSize.QuadPart + 511 ) / 512;
+		}
+	}
+	return nResult;
+}
+
+//-----------------------------------------------------------------------------
+// Descriptors: a memfd holding the view
+//-----------------------------------------------------------------------------
+#define BC_MAX_MEMFD_SIZE	( 1024LL * 1024 * 1024 )
+
+static int BCLinux_OpenFD( const char *pszPath, int nFlags, mode_t nMode, bool b64 )
+{
+	if ( ( nFlags & O_ACCMODE ) == O_RDONLY && !( nFlags & ( O_CREAT | O_DIRECTORY ) ) && BCLinux_IsRedirectPath( pszPath, true ) )
+	{
+		const int nErrno = errno;
+		bool bFailed;
+		HANDLE hFile = BCLinux_OpenTracked( pszPath, &bFailed );
+		if ( bFailed )
+			return -1;
+		if ( hFile != INVALID_HANDLE_VALUE )
+		{
+			LARGE_INTEGER nSize;
+			int fd = -1;
+			if ( Hook_GetFileSizeEx( hFile, &nSize ) && nSize.QuadPart <= BC_MAX_MEMFD_SIZE )
+				fd = (int)syscall( SYS_memfd_create, "srcbox_view", ( nFlags & O_CLOEXEC ) ? 1u /* MFD_CLOEXEC */ : 0u );
+			if ( fd >= 0 )
+			{
+				CUtlVector< unsigned char > buffer;
+				buffer.SetCount( 1024 * 1024 );
+				for ( ;; )
+				{
+					DWORD nRead = 0;
+					if ( !Hook_ReadFile( hFile, buffer.Base(), buffer.Count(), &nRead, NULL ) || !nRead )
+						break;
+					if ( write( fd, buffer.Base(), nRead ) != (ssize_t)nRead )
+					{
+						close( fd );
+						fd = -1;
+						break;
+					}
+				}
+				if ( fd >= 0 )
+					lseek( fd, 0, SEEK_SET );
+			}
+			Hook_CloseHandle( hFile );
+			if ( fd >= 0 )
+			{
+				errno = nErrno;
+				return fd;
+			}
+			Warning( "BSP compat: couldn't serve %s through a descriptor\n", pszPath );
+			errno = EIO;
+			return -1;
+		}
+		errno = nErrno;
+	}
+	return b64 ? open64( pszPath, nFlags, nMode ) : open( pszPath, nFlags, nMode );
+}
+
+static int BCLinux_open( const char *pszPath, int nFlags, ... )
+{
+	mode_t nMode = 0;
+	if ( nFlags & ( O_CREAT | O_TMPFILE ) )
+	{
+		va_list args;
+		va_start( args, nFlags );
+		nMode = (mode_t)va_arg( args, int );
+		va_end( args );
+	}
+	return BCLinux_OpenFD( pszPath, nFlags, nMode, false );
+}
+
+static int BCLinux_open64( const char *pszPath, int nFlags, ... )
+{
+	mode_t nMode = 0;
+	if ( nFlags & ( O_CREAT | O_TMPFILE ) )
+	{
+		va_list args;
+		va_start( args, nFlags );
+		nMode = (mode_t)va_arg( args, int );
+		va_end( args );
+	}
+	return BCLinux_OpenFD( pszPath, nFlags, nMode, true );
+}
+
+//-----------------------------------------------------------------------------
+// stat, access, realpath
+//-----------------------------------------------------------------------------
+static int BCLinux_Stat( const char *pszPath, struct stat64 *pSt, bool bLink )
+{
+	const int nReal = bLink ? lstat64( pszPath, pSt ) : stat64( pszPath, pSt );
+	const int nRealErrno = errno;
+	if ( ( nReal == 0 && S_ISDIR( pSt->st_mode ) ) || !BCLinux_IsRedirectPath( pszPath, false ) )
+	{
+		errno = nRealErrno;
+		return nReal;
+	}
+
+	wchar_t szWide[MAX_PATH];
+	WIN32_FILE_ATTRIBUTE_DATA data;
+	if ( !BCLinux_ToWide( pszPath, szWide ) || !Hook_GetFileAttributesExW( szWide, GetFileExInfoStandard, &data ) )
+	{
+		errno = nRealErrno;
+		return nReal;
+	}
+
+	if ( nReal != 0 )
+	{
+		// made up: a file inside an addon, a converted model's extra file, a map in a VPK
+		memset( pSt, 0, sizeof( *pSt ) );
+		pSt->st_mode = ( data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) ? ( S_IFDIR | 0555 ) : ( S_IFREG | 0444 );
+		pSt->st_nlink = 1;
+		pSt->st_uid = getuid();
+		pSt->st_gid = getgid();
+		pSt->st_blksize = 4096;
+		pSt->st_ino = HashPath( szWide ) | 0x80000000u;
+		const unsigned long long nTime = ( (unsigned long long)data.ftLastWriteTime.dwHighDateTime << 32 ) | data.ftLastWriteTime.dwLowDateTime;
+		if ( nTime > 116444736000000000ULL )
+			pSt->st_mtime = pSt->st_atime = pSt->st_ctime = (time_t)( ( nTime - 116444736000000000ULL ) / 10000000ULL );
+	}
+	if ( !( data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) )
+	{
+		pSt->st_size = ( (bc_int64)data.nFileSizeHigh << 32 ) | data.nFileSizeLow;
+		pSt->st_blocks = ( pSt->st_size + 511 ) / 512;
+	}
+	errno = nRealErrno;
+	return 0;
+}
+
+static int BCLinux___xstat( int, const char *pszPath, struct stat64 *pSt )		{ return BCLinux_Stat( pszPath, pSt, false ); }
+static int BCLinux___xstat64( int, const char *pszPath, struct stat64 *pSt )	{ return BCLinux_Stat( pszPath, pSt, false ); }
+static int BCLinux___lxstat( int, const char *pszPath, struct stat64 *pSt )		{ return BCLinux_Stat( pszPath, pSt, true ); }
+static int BCLinux___lxstat64( int, const char *pszPath, struct stat64 *pSt )	{ return BCLinux_Stat( pszPath, pSt, true ); }
+
+static int BCLinux_access( const char *pszPath, int nMode )
+{
+	const int nReal = access( pszPath, nMode );
+	const int nRealErrno = errno;
+	if ( nReal == 0 || nRealErrno != ENOENT || !BCLinux_IsRedirectPath( pszPath, false ) )
+	{
+		errno = nRealErrno;
+		return nReal;
+	}
+	wchar_t szWide[MAX_PATH];
+	if ( !BCLinux_ToWide( pszPath, szWide ) || Hook_GetFileAttributesW( szWide ) == INVALID_FILE_ATTRIBUTES )
+	{
+		errno = nRealErrno;
+		return nReal;
+	}
+	if ( nMode & W_OK )
+	{
+		errno = EACCES;	// nothing made up can be written
+		return -1;
+	}
+	return 0;
+}
+
+static char *BCLinux_realpath( const char *pszPath, char *pszResolved )
+{
+	char *pszResult = realpath( pszPath, pszResolved );
+	if ( pszResult || !BCLinux_UnderGMARoot( pszPath ) )
+		return pszResult;
+
+	const int nRealErrno = errno;
+	wchar_t szWide[MAX_PATH], szFull[MAX_PATH];
+	GMAFileInfo_t info;
+	if ( !BCLinux_ToWide( pszPath, szWide ) || !GetFullPathNameW( szWide, MAX_PATH, szFull, NULL ) )
+	{
+		errno = nRealErrno;
+		return NULL;
+	}
+	const GMAPathKind_t nKind = GMAMount_Lookup( szFull, &info );
+	char szOut[PATH_MAX];
+	if ( ( nKind != GMA_PATH_FILE && nKind != GMA_PATH_DIRECTORY ) || !WideCharToMultiByte( CP_UTF8, 0, szFull, -1, szOut, sizeof( szOut ), NULL, NULL ) )
+	{
+		errno = nRealErrno;
+		return NULL;
+	}
+	for ( char *p = szOut; *p; p++ )
+	{
+		if ( *p == '\\' )
+			*p = '/';
+	}
+	char *pszOut = pszResolved ? pszResolved : (char *)Srcbox_LibcMalloc( PATH_MAX );
+	if ( !pszOut )
+	{
+		errno = ENOMEM;
+		return NULL;
+	}
+	V_strncpy( pszOut, szOut, PATH_MAX );
+	return pszOut;
+}
+
+//-----------------------------------------------------------------------------
+// Folder listings under the addon mount
+//-----------------------------------------------------------------------------
+#define BC_DIR_MAGIC	0x53524344	// 'SRCD'
+
+struct BCDir_t
+{
+	unsigned int					m_nMagic;
+	CUtlVector< struct dirent64 >	m_Entries;
+	int								m_nNext;
+};
+
+static SRWLOCK				s_DirLock = SRWLOCK_INIT;
+static CUtlVector< BCDir_t * >	s_FakeDirs;
+static volatile LONG		s_nFakeDirs = 0;
+
+// false with *pbHandled false: not the mount's to list
+static bool BCLinux_ListGMA( const char *pszPath, CUtlVector< struct dirent64 > &entries, bool *pbHandled )
+{
+	*pbHandled = false;
+	if ( !BCLinux_UnderGMARoot( pszPath ) )
+		return false;
+	wchar_t szPattern[MAX_PATH];
+	if ( !BCLinux_ToWide( pszPath, szPattern ) )
+		return false;
+	size_t nLen = wcslen( szPattern );
+	while ( nLen > 1 && szPattern[nLen - 1] == L'\\' )
+		szPattern[--nLen] = 0;
+	wcscat_s( szPattern, MAX_PATH, L"\\*" );
+
+	WIN32_FIND_DATAW data;
+	bool bHandled = false;
+	void *pFind = GMAMount_FindFirst( szPattern, &data, &bHandled );
+	if ( !bHandled )
+		return false;
+	*pbHandled = true;
+	if ( !pFind )
+		return false;
+	do
+	{
+		struct dirent64 ent;
+		memset( &ent, 0, sizeof( ent ) );
+		ent.d_ino = entries.Count() + 1;
+		ent.d_off = entries.Count() + 1;
+		ent.d_reclen = sizeof( ent );
+		ent.d_type = ( data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) ? DT_DIR : DT_REG;
+		if ( WideCharToMultiByte( CP_UTF8, 0, data.cFileName, -1, ent.d_name, sizeof( ent.d_name ), NULL, NULL ) > 0 )
+			entries.AddToTail( ent );
+	}
+	while ( GMAMount_FindNext( pFind, &data ) );
+	GMAMount_FindClose( pFind );
+	return true;
+}
+
+static DIR *BCLinux_opendir( const char *pszPath )
+{
+	if ( BCLinux_UnderGMARoot( pszPath ) )
+	{
+		const int nErrno = errno;
+		BCDir_t *pDir = new BCDir_t;
+		pDir->m_nMagic = BC_DIR_MAGIC;
+		pDir->m_nNext = 0;
+		bool bHandled;
+		if ( BCLinux_ListGMA( pszPath, pDir->m_Entries, &bHandled ) )
+		{
+			AcquireSRWLockExclusive( &s_DirLock );
+			s_FakeDirs.AddToTail( pDir );
+			InterlockedIncrement( &s_nFakeDirs );
+			ReleaseSRWLockExclusive( &s_DirLock );
+			errno = nErrno;
+			return (DIR *)pDir;
+		}
+		delete pDir;
+		if ( bHandled )
+		{
+			errno = ENOENT;
+			return NULL;
+		}
+		errno = nErrno;
+	}
+	return opendir( pszPath );
+}
+
+static BCDir_t *BCLinux_FindDir( DIR *pDir )
+{
+	if ( !s_nFakeDirs || !pDir )
+		return NULL;
+	AcquireSRWLockShared( &s_DirLock );
+	BCDir_t *pFound = s_FakeDirs.HasElement( (BCDir_t *)pDir ) ? (BCDir_t *)pDir : NULL;
+	ReleaseSRWLockShared( &s_DirLock );
+	return pFound;
+}
+
+static struct dirent64 *BCLinux_readdir64( DIR *pDir )
+{
+	BCDir_t *p = BCLinux_FindDir( pDir );
+	if ( !p )
+		return readdir64( pDir );
+	if ( p->m_nNext >= p->m_Entries.Count() )
+		return NULL;
+	return &p->m_Entries[p->m_nNext++];
+}
+
+static int BCLinux_closedir( DIR *pDir )
+{
+	BCDir_t *p = BCLinux_FindDir( pDir );
+	if ( !p )
+		return closedir( pDir );
+	AcquireSRWLockExclusive( &s_DirLock );
+	if ( s_FakeDirs.FindAndFastRemove( p ) )
+		InterlockedDecrement( &s_nFakeDirs );
+	ReleaseSRWLockExclusive( &s_DirLock );
+	p->m_nMagic = 0;
+	delete p;
+	return 0;
+}
+
+typedef int ( *BCScanFilter_t )( const struct dirent64 * );
+typedef int ( *BCScanCompare_t )( const struct dirent64 **, const struct dirent64 ** );
+
+// scandir's result is the caller's to free(), so it comes from libc's malloc
+static int BCLinux_ScanGMA( const CUtlVector< struct dirent64 > &entries, struct dirent64 ***pppList, BCScanFilter_t pfnFilter, BCScanCompare_t pfnCompare )
+{
+	struct dirent64 **pList = (struct dirent64 **)Srcbox_LibcMalloc( sizeof( struct dirent64 * ) * MAX( 1, entries.Count() ) );
+	if ( !pList )
+	{
+		errno = ENOMEM;
+		return -1;
+	}
+	int nCount = 0;
+	for ( int i = 0; i < entries.Count(); i++ )
+	{
+		if ( pfnFilter && !pfnFilter( &entries[i] ) )
+			continue;
+		struct dirent64 *pEnt = (struct dirent64 *)Srcbox_LibcMalloc( sizeof( struct dirent64 ) );
+		if ( !pEnt )
+			break;
+		memcpy( pEnt, &entries[i], sizeof( *pEnt ) );
+		pList[nCount++] = pEnt;
+	}
+	if ( pfnCompare && nCount > 1 )
+		qsort( pList, nCount, sizeof( *pList ), (int ( * )( const void *, const void * ))pfnCompare );
+	*pppList = pList;
+	return nCount;
+}
+
+static int BCLinux_scandir64( const char *pszPath, struct dirent64 ***pppList, BCScanFilter_t pfnFilter, BCScanCompare_t pfnCompare )
+{
+	CUtlVector< struct dirent64 > entries;
+	bool bHandled = false;
+	const int nErrno = errno;
+	if ( BCLinux_ListGMA( pszPath, entries, &bHandled ) )
+	{
+		errno = nErrno;
+		return BCLinux_ScanGMA( entries, pppList, pfnFilter, pfnCompare );
+	}
+	if ( bHandled )
+	{
+		errno = ENOENT;
+		return -1;
+	}
+	errno = nErrno;
+	return scandir64( pszPath, pppList, pfnFilter, pfnCompare );
+}
+
+static int BCLinux_scandir( const char *pszPath, struct dirent ***pppList, int ( *pfnFilter )( const struct dirent * ), int ( *pfnCompare )( const struct dirent **, const struct dirent ** ) )
+{
+	CUtlVector< struct dirent64 > entries;
+	bool bHandled = false;
+	const int nErrno = errno;
+	if ( BCLinux_ListGMA( pszPath, entries, &bHandled ) )
+	{
+		errno = nErrno;
+		return BCLinux_ScanGMA( entries, (struct dirent64 ***)pppList, (BCScanFilter_t)pfnFilter, (BCScanCompare_t)pfnCompare );
+	}
+	if ( bHandled )
+	{
+		errno = ENOENT;
+		return -1;
+	}
+	errno = nErrno;
+	return scandir( pszPath, pppList, pfnFilter, pfnCompare );
+}
+
+//-----------------------------------------------------------------------------
+// Install / remove: the modules' imports pointed at the front hooks
+//-----------------------------------------------------------------------------
+static const char *s_pszHookedModules[] = { "filesystem_stdio.so", "engine.so" };
+#define BC_HOOKED_MODULES	ARRAYSIZE( s_pszHookedModules )
+
+struct BCImportHook_t
+{
+	const char	*m_pszSymbol;
+	void		*m_pHook;
+	bool		m_bAddon;		// only for the addon mount
+	void		*m_pOriginal[BC_HOOKED_MODULES];
+	int			m_nPatched[BC_HOOKED_MODULES];
+};
+
+static BCImportHook_t s_ImportHooks[] =
+{
+	{ "fopen",				(void *)&BCLinux_fopen },
+	{ "fopen64",			(void *)&BCLinux_fopen64 },
+	{ "fileno_unlocked",	(void *)&BCLinux_fileno_unlocked },
+	{ "__fxstat64",			(void *)&BCLinux___fxstat64 },
+	{ "open",				(void *)&BCLinux_open },
+	{ "open64",				(void *)&BCLinux_open64 },
+	{ "__xstat",			(void *)&BCLinux___xstat },
+	{ "__xstat64",			(void *)&BCLinux___xstat64 },
+	{ "__lxstat",			(void *)&BCLinux___lxstat },
+	{ "__lxstat64",			(void *)&BCLinux___lxstat64 },
+	{ "access",				(void *)&BCLinux_access },
+	{ "realpath",			(void *)&BCLinux_realpath,		true },
+	{ "opendir",			(void *)&BCLinux_opendir,		true },
+	{ "readdir64",			(void *)&BCLinux_readdir64,		true },
+	{ "closedir",			(void *)&BCLinux_closedir,		true },
+	{ "scandir",			(void *)&BCLinux_scandir,		true },
+	{ "scandir64",			(void *)&BCLinux_scandir64,		true },
+};
+
+static void RemoveHooks()
+{
+	for ( int i = 0; i < ARRAYSIZE( s_ImportHooks ); i++ )
+	{
+		BCImportHook_t &hook = s_ImportHooks[i];
+		for ( int m = 0; m < (int)BC_HOOKED_MODULES; m++ )
+		{
+			if ( hook.m_nPatched[m] && hook.m_pOriginal[m] )
+				Srcbox_PatchImport( s_pszHookedModules[m], hook.m_pszSymbol, hook.m_pOriginal[m], NULL, hook.m_pHook );
+			hook.m_nPatched[m] = 0;
+			hook.m_pOriginal[m] = NULL;
+		}
+	}
+}
+
+static bool InstallFileHooks()
+{
+	// The redirect's "real" calls: the POSIX emulation of the Win32 file API
+	s_pfnCreateFileW = &CreateFileW;
+	s_pfnCreateFileA = &CreateFileA;
+	s_pfnReadFile = &ReadFile;
+	s_pfnSetFilePointer = &SetFilePointer;
+	s_pfnSetFilePointerEx = &SetFilePointerEx;
+	s_pfnGetFileSize = &GetFileSize;
+	s_pfnGetFileSizeEx = &GetFileSizeEx;
+	s_pfnGetFileInformationByHandle = &GetFileInformationByHandle;
+	s_pfnGetFileInformationByHandleEx = &GetFileInformationByHandleEx;
+	s_pfnCloseHandle = &CloseHandle;
+	s_pfnGetFileAttributesW = &GetFileAttributesW;
+	s_pfnGetFileAttributesA = &GetFileAttributesA;
+	s_pfnGetFileAttributesExW = &GetFileAttributesExW;
+	s_pfnGetFileAttributesExA = &GetFileAttributesExA;
+	s_pfnFindFirstFileExW = &FindFirstFileExW;
+	s_pfnFindFirstFileA = &FindFirstFileA;
+	s_pfnFindNextFileW = &FindNextFileW;
+	s_pfnFindNextFileA = &FindNextFileA;
+	s_pfnFindClose = &FindClose;
+
+	// The FILE*s and listings handed out live in this module: keep it loaded to
+	// the end of the process, so the filesystem can still use and close them after
+	// it is unloaded ( they read the original files once the hooks are gone )
+	Dl_info info;
+	if ( dladdr( (void *)&InstallFileHooks, &info ) && info.dli_fname )
+		dlopen( info.dli_fname, RTLD_LAZY | RTLD_NOLOAD | RTLD_NODELETE );
+
+	int nOpenHooks = 0;
+	for ( int i = 0; i < ARRAYSIZE( s_ImportHooks ); i++ )
+	{
+		BCImportHook_t &hook = s_ImportHooks[i];
+		for ( int m = 0; m < (int)BC_HOOKED_MODULES; m++ )
+		{
+			hook.m_nPatched[m] = Srcbox_PatchImport( s_pszHookedModules[m], hook.m_pszSymbol, hook.m_pHook, &hook.m_pOriginal[m] );
+			if ( m == 0 && hook.m_nPatched[m] && !V_strncmp( hook.m_pszSymbol, "fopen", 5 ) )
+				nOpenHooks++;
+		}
+	}
+
+	// Without filesystem_stdio's fopen nothing is redirected
+	if ( !nOpenHooks )
+	{
+		Warning( "BSP compat: couldn't hook filesystem_stdio.so's fopen, newer maps, version 37 models and Garry's Mod addons won't load\n" );
+		RemoveHooks();
+		return false;
+	}
+
+	// The addon mount needs the folder listings
+	bool bListings = false;
+	for ( int i = 0; i < ARRAYSIZE( s_ImportHooks ); i++ )
+	{
+		if ( !V_strcmp( s_ImportHooks[i].m_pszSymbol, "readdir64" ) )
+			bListings = s_ImportHooks[i].m_nPatched[0] > 0;
+	}
+	s_bAddonHooks = bListings;
+	return true;
+}
+
+// No Linux equivalent: a FILE* the filesystem opened before the hooks can't be redirected
+static int AdoptOpenVPKHandles( int *pnOpen = NULL, bool = true, int *pnMissed = NULL )
+{
+	if ( pnOpen )
+		*pnOpen = 0;
+	if ( pnMissed )
+		*pnMissed = 0;
+	return 0;
+}
+
+#endif // _WIN32
+
 static void PublishGMALogToggle( bool bPublish );
 
 void BSPCompat_Install()
@@ -4403,6 +5287,9 @@ void BSPCompat_Install()
 	if ( bFiles && s_bAddonHooks )
 	{
 		GMAMount_Init();
+#ifndef _WIN32
+		BCLinux_SetGMARoot();
+#endif
 		OpenGMALog();
 	}
 	else if ( bFiles )

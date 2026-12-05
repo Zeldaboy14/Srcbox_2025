@@ -58,6 +58,8 @@ $Configuration
         $EnableC++Exceptions	"Yes (/EHsc)" [!$X360]
 
         "$CompileAs"    "Compile as C Code (/TC)"
+        // VPC's ninja output builds every source with g++; make these C on Linux too
+        $GCC_ExtraCompilerFlags "$BASE -x c -std=gnu99" [$POSIX]
     }
 
     $CustomBuildStep

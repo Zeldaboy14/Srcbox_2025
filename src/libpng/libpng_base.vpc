@@ -57,6 +57,8 @@ $Configuration
         $DisableSpecificWarnings "4127;4244;4244"
 
         "$CompileAs"    "Compile as C Code (/TC)"
+        // VPC's ninja output builds every source with g++; make these C on Linux too
+        $GCC_ExtraCompilerFlags "$BASE -x c -std=gnu99 -fvisibility=default" [$POSIX]	// libpng has no export markers on Linux
     }
 
     $CustomBuildStep

@@ -213,7 +213,8 @@ static void GetMaps( CUtlVector< CUtlString > &outMaps )
 
         // remove the text 'maps/' and '.bsp' from the file name to get the map name
 
-        const char *str = Q_strstr( pszFilename, "maps" );
+        const char *str;	// assigned separately: the gotos above may not jump past an initialization
+		str = Q_strstr( pszFilename, "maps" );
         if ( str )
         {
             Q_strncpy( mapname, str + 5, sizeof( mapname ) - 1 );  // maps + \\ = 5
@@ -222,7 +223,8 @@ static void GetMaps( CUtlVector< CUtlString > &outMaps )
         {
             Q_strncpy( mapname, pszFilename, sizeof( mapname ) - 1 );
         }
-        char *ext = Q_strstr( mapname, ".bsp" );
+        char *ext;
+		ext = Q_strstr( mapname, ".bsp" );
         if ( ext )
         {
             *ext = 0;

@@ -46,14 +46,14 @@ LUALIB_API bool lua_iscolor( lua_State *L, int narg )
 ** push functions (C -> stack)
 */
 
-LUA_API void lua_pushcolor( lua_State *L, lua_Color &clr )
+LUA_API void lua_pushcolor( lua_State *L, const lua_Color &clr )	// const: callers push temporaries
 {
     lua_Color *pColor = ( lua_Color * )lua_newuserdata( L, sizeof( lua_Color ) );
     *pColor = clr;
     LUA_SAFE_SET_METATABLE( L, LUA_COLORMETANAME );
 }
 
-LUA_API void lua_pushcolor( lua_State *L, Color &clr )
+LUA_API void lua_pushcolor( lua_State *L, const Color &clr )
 {
     lua_Color *pColor = ( lua_Color * )lua_newuserdata( L, sizeof( lua_Color ) );
     *pColor = lua_Color( clr.r(), clr.g(), clr.b(), clr.a() );

@@ -17,7 +17,7 @@ LUA_API lua_VMatrix &( lua_tovmatrix )( lua_State *L, int idx );
 /*
 ** push functions (C -> stack)
 */
-LUA_API void( lua_pushvmatrix )( lua_State *L, lua_VMatrix &matrix );
+LUA_API void( lua_pushvmatrix )( lua_State *L, const lua_VMatrix &matrix );
 
 LUALIB_API lua_VMatrix &( luaL_checkvmatrix )( lua_State *L, int narg );
 

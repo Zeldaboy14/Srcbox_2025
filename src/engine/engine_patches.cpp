@@ -18,6 +18,31 @@ DWORD_PTR FindPattern( HMODULE module, const char *pattern, const char *mask )
     if ( !module || !pattern || !mask )
         return 0;
 
+#ifndef _WIN32
+    // Linux: scan the module's executable segments
+    SrcboxCodeRange_t ranges[ 8 ];
+    int nRanges = Srcbox_GetModuleCodeRanges( module, ranges, ARRAYSIZE( ranges ) );
+    size_t length = strlen( mask );
+    for ( int r = 0; r < nRanges; r++ )
+    {
+        BYTE *data = ranges[ r ].m_pStart;
+        for ( size_t i = 0; i + length <= ranges[ r ].m_nSize; i++ )
+        {
+            bool found = true;
+            for ( size_t j = 0; j < length; j++ )
+            {
+                if ( mask[j] != '?' && pattern[j] != ( char )data[i + j] )
+                {
+                    found = false;
+                    break;
+                }
+            }
+            if ( found )
+                return ( DWORD_PTR )&data[i];
+        }
+    }
+    return 0;
+#else
     PIMAGE_DOS_HEADER dos = ( PIMAGE_DOS_HEADER )module;
     PIMAGE_NT_HEADERS nt = ( PIMAGE_NT_HEADERS )( ( BYTE * )module + dos->e_lfanew );
     DWORD size = nt->OptionalHeader.SizeOfImage;
@@ -39,6 +64,7 @@ DWORD_PTR FindPattern( HMODULE module, const char *pattern, const char *mask )
             return ( DWORD_PTR )&data[i];
     }
     return 0;
+#endif
 }
 
 //-----------------------------------------------------------------------------
@@ -74,7 +100,40 @@ struct VTFBytePatch_t
 
 static const VTFBytePatch_t s_VTF75Patches[] =
 {
-#ifdef PLATFORM_64BITS
+#if !defined( _WIN32 )
+	// Linux bin/linux64/materialsystem.so (GCC; same three checks, different code)
+
+	// CVTFTexture::ReadHeader: branches on the minor version as 4 / 3 (64-byte header) / 2 / >1 bad
+	//   cmp eax,4; je read40h; cmp eax,3; je read40h
+	// ->
+	//   lea edx,[rax-3]; cmp edx,2; jbe read40h; nop6        (3, 4 and 5 read the 7.3/7.4 header)
+	{
+		"ReadHeader minor version",
+		"\x83\xF8\x04\x0F\x84\xA5\x00\x00\x00\x83\xF8\x03\x0F\x84\x9C\x00\x00\x00",
+		"\x8D\x50\xFD\x83\xFA\x02\x0F\x86\xA2\x00\x00\x00\x66\x0F\x1F\x44\x00\x00",
+		18
+	},
+	// CVTFTexture::LoadImageData: faces = ( major == 7 && minor <= 0 ) ? 6 : faces
+	//   cmp dword [rax+4],7; jne skip; mov rax,[rbp-58h]; mov edi,[rax+8]; mov eax,6; test edi,edi; cmovg eax,[rbp-50h]; mov [rbp-50h],eax
+	// ->
+	//   mov edi,[rax+8]; lea eax,[rdi-1]; cmp eax,3; jbe skip; mov dword [rbp-50h],6; nop9
+	{
+		"LoadImageData cubemap face count",
+		"\x83\x78\x04\x07\x75\x1F\x48\x8B\x45\xA8\x8B\x78\x08\xB8\x06\x00\x00\x00\x85\xFF\x0F\x4F\x45\xB0\x89\x45\xB0",
+		"\x8B\x78\x08\x8D\x47\xFF\x83\xF8\x03\x76\x1A\xC7\x45\xB0\x06\x00\x00\x00\x66\x0F\x1F\x84\x00\x00\x00\x00\x00",
+		27
+	},
+	// CVTFTexture::ImageFileInfo: same check for file offsets
+	//   cmp dword [r14+8],7; jne skip; mov eax,[r14+0Ch]; test eax,eax; jg skip
+	// ->
+	//   mov eax,[r14+0Ch]; dec eax; cmp eax,3; jbe skip; nop4
+	{
+		"ImageFileInfo cubemap face count",
+		"\x41\x83\x7E\x08\x07\x75\xB9\x41\x8B\x46\x0C\x85\xC0\x7F\xB1",
+		"\x41\x8B\x46\x0C\xFF\xC8\x83\xF8\x03\x76\xB5\x0F\x1F\x40\x00",
+		15
+	},
+#elif defined( PLATFORM_64BITS )
 	// CVTFTexture::ReadHeader: header size by minor version
 	//   mov eax,[rbp-19h]; cmp eax,4; jne; lea r8d,[rax+3Ch]; jmp read ... cmp eax,1; jbe v70
 	// ->
@@ -146,6 +205,25 @@ static const VTFBytePatch_t s_VTF75Patches[] =
 
 static BYTE *FindUniqueBytes( HMODULE module, const char *pBytes, int nLength )
 {
+#ifndef _WIN32
+	// Linux: the module's executable segments
+	SrcboxCodeRange_t ranges[ 8 ];
+	int nRanges = Srcbox_GetModuleCodeRanges( module, ranges, ARRAYSIZE( ranges ) );
+	BYTE *pFound = NULL;
+	for ( int r = 0; r < nRanges; r++ )
+	{
+		BYTE *pStart = ranges[ r ].m_pStart;
+		for ( size_t j = 0; j + nLength <= ranges[ r ].m_nSize; j++ )
+		{
+			if ( memcmp( pStart + j, pBytes, nLength ) != 0 )
+				continue;
+			if ( pFound )
+				return NULL;	// not unique, don't touch anything
+			pFound = pStart + j;
+		}
+	}
+	return pFound;
+#else
 	PIMAGE_DOS_HEADER dos = ( PIMAGE_DOS_HEADER )module;
 	PIMAGE_NT_HEADERS nt = ( PIMAGE_NT_HEADERS )( ( BYTE * )module + dos->e_lfanew );
 	PIMAGE_SECTION_HEADER sec = IMAGE_FIRST_SECTION( nt );
@@ -168,6 +246,7 @@ static BYTE *FindUniqueBytes( HMODULE module, const char *pBytes, int nLength )
 		}
 	}
 	return pFound;
+#endif
 }
 
 void ApplyVTFPatch()
@@ -228,7 +307,23 @@ void ApplyVTFPatch()
 //-----------------------------------------------------------------------------
 static const VTFBytePatch_t s_BSPLimitPatches[] =
 {
-#ifdef PLATFORM_64BITS
+#if !defined( _WIN32 )
+	// Linux bin/linux64/engine.so
+	// shr rdx,3; cmp edx,2000h; mov [rbp-168h],rdx; jle  ->  cmp edx,8000h
+	{
+		"brushes 8192 -> 32768",
+		"\x48\xC1\xEA\x03\x81\xFA\x00\x20\x00\x00\x48\x89\x95\x98\xFE\xFF\xFF\x7E",
+		"\x48\xC1\xEA\x03\x81\xFA\x00\x80\x00\x00\x48\x89\x95\x98\xFE\xFF\xFF\x7E",
+		18
+	},
+	// cmp ebx,3000h; jle; lea rdi,"Map has too many surfaces"  ->  cmp ebx,8000h
+	{
+		"texinfo 12288 -> 32768",
+		"\x81\xFB\x00\x30\x00\x00\x7E\x0E\x48\x8D\x3D",
+		"\x81\xFB\x00\x80\x00\x00\x7E\x0E\x48\x8D\x3D",
+		11
+	},
+#elif defined( PLATFORM_64BITS )
 	// shr rbx,3; cmp ebx,2000h; jle  ->  cmp ebx,8000h
 	{
 		"brushes 8192 -> 32768",

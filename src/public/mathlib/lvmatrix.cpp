@@ -27,7 +27,7 @@ LUA_API lua_VMatrix &lua_tovmatrix( lua_State *L, int idx )
 ** push functions (C -> stack)
 */
 
-LUA_API void lua_pushvmatrix( lua_State *L, lua_VMatrix &matrix )
+LUA_API void lua_pushvmatrix( lua_State *L, const lua_VMatrix &matrix )	// const: callers push temporaries
 {
     lua_VMatrix *pMat = ( lua_VMatrix * )lua_newuserdata( L, sizeof( lua_VMatrix ) );
     *pMat = matrix;

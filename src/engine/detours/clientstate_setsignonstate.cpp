@@ -2,13 +2,51 @@
 #include "../engine_patches.h"
 #include "inetchannel.h"
 #include <netadr.h>
+#ifdef _WIN32
 #include <psapi.h>
+#endif
 #include <util/networkmanager.h>
 
 // CClientState::SetSignonState (__thiscall on x86, see EP_EDX)
 using Function_ClientState_SetSignonState_t = bool( __fastcall* )( void* pThis EP_EDX, int state, int count );
 
-#ifdef PLATFORM_64BITS
+#if !defined( _WIN32 )
+/*
+    Linux bin/linux64/engine.so (stripped; found through its
+    "CClientState::SetSignonState: start %i" COM_TimestampedLog string, at 0x3EE980 in that build):
+    ```
+    55                  push rbp
+    48 89 E5            mov rbp, rsp
+    41 57 41 56         push r15; push r14
+    41 89 D6            mov r14d, edx           ; count
+    41 55 41 54         push r13; push r12
+    49 89 FC            mov r12, rdi            ; this
+    53                  push rbx
+    89 F3               mov ebx, esi            ; state
+    48 81 EC 08 01 00 00 sub rsp, 108h
+    E8 ? ? ? ?          call CBaseClientState::SetSignonState
+    84 C0               test al, al
+    41 89 C5            mov r13d, eax
+    0F 84 ? ? ? ?       jz
+    48 8D 3D ? ? ? ?    lea rdi, "CClientState::SetSignonState: start %i"
+    31 C0 89 DE E8      xor eax, eax; mov esi, ebx; call COM_TimestampedLog
+    ```
+    The CBaseClientState fields the detour reads are at the same offsets as on Windows x64
+    (this function reads the signon state at [this+14Ch]).
+*/
+const char* CLIENTSTATE_SETSIGNONSTATE_SIG =
+    "\x55\x48\x89\xE5\x41\x57\x41\x56\x41\x89\xD6\x41\x55\x41\x54\x49"
+    "\x89\xFC\x53\x89\xF3\x48\x81\xEC\x08\x01\x00\x00\xE8\x00\x00\x00"
+    "\x00\x84\xC0\x41\x89\xC5\x0F\x84\x00\x00\x00\x00\x48\x8D\x3D\x00"
+    "\x00\x00\x00\x31\xC0\x89\xDE\xE8";
+
+const char* CLIENTSTATE_SETSIGNONSTATE_MASK =
+    "xxxxxxxxxxxxxxxx"
+    "xxxxxxxxxxxxx???"
+    "?xxxxxxx????xxx?"
+    "???xxxxx";
+
+#elif defined( PLATFORM_64BITS )
 /*
     ```
     48 89 5C 24 18
@@ -159,7 +197,7 @@ void ApplyClientStateDetours()
 
     if ( MH_CreateHook(
              ( LPVOID )functionAddress,
-             &DetourClientStateSetSignOnState,
+             ( LPVOID )&DetourClientStateSetSignOnState,
              reinterpret_cast< LPVOID* >( &OriginalClientStateSetSignOnState ) ) != MH_OK )
     {
         DevWarning( "Failed to hook ClientConnect.\n" );

@@ -12,6 +12,7 @@ public:
 	int UI_Interface( void )
 	{
 		MainMenu = NULL;
+		return 0;	// GCC errors on a missing return (-Werror=return-type)
 	}
  
 	void Create( vgui::VPANEL parent )

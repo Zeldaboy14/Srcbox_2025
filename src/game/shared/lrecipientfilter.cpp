@@ -178,7 +178,7 @@ LUA_BINDING_END()
 
 LUA_BINDING_BEGIN( RecipientFilter, __tostring, "class", "Returns a string representation of the filter" )
 {
-    lua_pushfstring( L, "RecipientFilter: %p", LUA_BINDING_ARGUMENT( lua_torecipientfilter, 1, "filter" ) );
+    lua_pushfstring( L, "RecipientFilter: %p", &LUA_BINDING_ARGUMENT( lua_torecipientfilter, 1, "filter" ) );	// its address, not a copy
     return 1;
 }
 LUA_BINDING_END()

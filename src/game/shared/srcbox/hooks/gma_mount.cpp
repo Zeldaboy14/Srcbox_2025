@@ -53,6 +53,8 @@
 #ifdef _WIN32
 #include "winlite.h"
 #undef CreateEvent
+#else
+#include "srcbox_win32file.h"	// Linux: the Win32 file API this is written against, emulated
 #endif
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -210,8 +212,6 @@ void MountCfg_Init()
 	if ( nMounted )
 		Msg( "mount.cfg: mounted %d folder%s from %s\n", nMounted, nMounted == 1 ? "" : "s", szFile );
 }
-
-#ifdef _WIN32
 
 #define GMA_MAX_INDEX_READ		( 64 * 1024 * 1024 )
 #define GMA_MAX_LEGACY_SIZE		( 1024LL * 1024 * 1024 )
@@ -1270,7 +1270,14 @@ void GMAMount_Init()
 
 	s_Dirs[std::wstring( s_szRoot )];	// the root lists as a folder even if empty
 	s_bActive = true;
+#ifdef _WIN32
 	filesystem->AddSearchPath( Narrow( strRoot ).c_str(), "GAME", PATH_ADD_TO_TAIL );
+#else
+	// strRoot is lowercased: the folder as it is on disk
+	char szNativeRoot[MAX_PATH * 4];
+	Srcbox_ResolvePathW( strRoot.c_str(), szNativeRoot, sizeof( szNativeRoot ) );
+	filesystem->AddSearchPath( szNativeRoot, "GAME", PATH_ADD_TO_TAIL );
+#endif
 	Msg( "GMA: mounted %d of %d Garry's Mod addons (%d files; %d from Garry's Mod's download cache)\n", nAddons, s_nCandidate, nFiles, nFromCache );
 	if ( nNotSubscribed )
 		Msg( "GMA: %d addons in Garry's Mod's download cache aren't subscribed (downloaded from servers), not mounted (-gmaservercache mounts them)\n", nNotSubscribed );
@@ -1289,16 +1296,3 @@ void GMAMount_Shutdown()
 	s_Finds.clear();
 	ReleaseSRWLockExclusive( &s_FindLock );
 }
-
-#else
-
-GMAPathKind_t GMAMount_Lookup( const wchar_t *, GMAFileInfo_t * ) { return GMA_PATH_OUTSIDE; }
-const wchar_t *GMAMount_GetRoot() { return L""; }
-void *GMAMount_FindFirst( const wchar_t *, _WIN32_FIND_DATAW *, bool *pbHandled ) { *pbHandled = false; return NULL; }
-bool GMAMount_IsFind( void * ) { return false; }
-bool GMAMount_FindNext( void *, _WIN32_FIND_DATAW * ) { return false; }
-void GMAMount_FindClose( void * ) {}
-void GMAMount_Init() {}
-void GMAMount_Shutdown() {}
-
-#endif // _WIN32

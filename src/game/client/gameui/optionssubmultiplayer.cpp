@@ -7,7 +7,9 @@
 
 #undef fopen
 
+#ifdef _WIN32
 #include <windows.h> // SRC only!!
+#endif
 
 #include "optionssubmultiplayer.h"
 #include "multiplayeradvanceddialog.h"
@@ -55,10 +57,51 @@
 
 #include "bitmap/tgawriter.h"
 #include "ivtex.h"
+#ifdef _WIN32
 #include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
+
+#ifndef _WIN32
+// The Win32 file calls the spray import uses
+static bool CopyFile( const char *pszSrc, const char *pszDest, bool bFailIfExists )
+{
+	if ( bFailIfExists && access( pszDest, F_OK ) == 0 )
+		return false;
+	FILE *pIn = fopen( pszSrc, "rb" );
+	if ( !pIn )
+		return false;
+	FILE *pOut = fopen( pszDest, "wb" );
+	if ( !pOut )
+	{
+		fclose( pIn );
+		return false;
+	}
+	char buf[ 16384 ];
+	size_t n;
+	bool bOK = true;
+	while ( ( n = fread( buf, 1, sizeof( buf ), pIn ) ) > 0 )
+	{
+		if ( fwrite( buf, 1, n, pOut ) != n )
+		{
+			bOK = false;
+			break;
+		}
+	}
+	fclose( pIn );
+	fclose( pOut );
+	return bOK;
+}
+
+static bool DeleteFile( const char *pszPath )
+{
+	return unlink( pszPath ) == 0;
+}
+#endif
 
 using namespace vgui;
 
@@ -1052,6 +1095,7 @@ ConversionErrorType COptionsSubMultiplayer::ConvertJPEGToTGA(const char *jpegpat
 // convert the bmp file given to a TGA file at the given destination path.
 ConversionErrorType COptionsSubMultiplayer::ConvertBMPToTGA(const char *bmpPath, const char *tgaPath)
 {
+#ifdef _WIN32
 	HBITMAP hBitmap = (HBITMAP)LoadImage(NULL, bmpPath, IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION | LR_LOADFROMFILE | LR_DEFAULTSIZE);
 	BITMAP bitmap;
 
@@ -1269,6 +1313,10 @@ ConversionErrorType COptionsSubMultiplayer::ConvertBMPToTGA(const char *bmpPath,
 	}
 	DeleteObject(hBitmap);
 	return retval ? CE_SUCCESS : CE_ERROR_WRITING_OUTPUT_FILE;
+#else
+	// TODO(linux): .bmp sprays are decoded with Win32 LoadImage; JPEG and TGA work everywhere
+	return CE_SOURCE_FILE_FORMAT_NOT_SUPPORTED;
+#endif
 }
 
 // read a TGA header from the current point in the file stream.
@@ -2324,6 +2372,7 @@ void COptionsSubMultiplayer::OnApplyButtonEnable()
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
+#ifdef _WIN32	// RemapPalette's Win32 DIB palette
 static void PaletteHueReplace( RGBQUAD *palSrc, int newHue, int Start, int end )
 {
 	int i;
@@ -2396,6 +2445,8 @@ static void PaletteHueReplace( RGBQUAD *palSrc, int newHue, int Start, int end )
 	}
 }
 
+#endif
+
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
@@ -2414,6 +2465,7 @@ void COptionsSubMultiplayer::RemapPalette( char *filename, int topcolor, int bot
 	if ( file == FILESYSTEM_INVALID_HANDLE )
 		return;
 
+#ifdef _WIN32
 	// Parse bitmap
 	BITMAPFILEHEADER bmfHeader;
 	DWORD dwBitsSize, dwFileSize;
@@ -2446,6 +2498,7 @@ void COptionsSubMultiplayer::RemapPalette( char *filename, int topcolor, int bot
 		GlobalUnlock( hDIB);
 		GlobalFree((HGLOBAL) hDIB);
 	}
+#endif
 
 	g_pFullFileSystem->Close(file);
 

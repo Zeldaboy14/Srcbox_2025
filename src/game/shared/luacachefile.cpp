@@ -13,6 +13,10 @@
 #include "winlite.h"
 #endif
 #include "zip/XUnzip.h"
+
+#ifndef FILE_ATTRIBUTE_DIRECTORY
+#define FILE_ATTRIBUTE_DIRECTORY 0x00000010	// what XUnzip puts in ZIPENTRY::attr for folders (Windows value)
+#endif
 #include "utldict.h"
 #include "luamanager.h"
 #include "luacachefile.h"

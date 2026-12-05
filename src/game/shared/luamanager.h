@@ -42,6 +42,21 @@
 #define LUA_BINARY_MODULES_GLOB "*sv_%s_win32.dll"
 #endif
 #endif
+#elif defined( POSIX )
+// Garry's Mod's Linux naming: gmcl_name_linux64.dll / gmsv_name_linux.dll (ELF files, .dll name)
+#ifdef CLIENT_DLL
+#ifdef PLATFORM_64BITS
+#define LUA_BINARY_MODULES_GLOB "*cl_%s_linux64.dll"
+#else
+#define LUA_BINARY_MODULES_GLOB "*cl_%s_linux.dll"
+#endif
+#else
+#ifdef PLATFORM_64BITS
+#define LUA_BINARY_MODULES_GLOB "*sv_%s_linux64.dll"
+#else
+#define LUA_BINARY_MODULES_GLOB "*sv_%s_linux.dll"
+#endif
+#endif
 #else
 // TODO: other platforms
 #endif

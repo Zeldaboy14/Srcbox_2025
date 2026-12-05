@@ -46,7 +46,7 @@ class IEntityFactory;
 #ifdef LUA_SDK
 // Experiment; TODO: This feels hacky, but we want some sort of way to know if ScriptedWeapons/Entities are to be got from Lua.
 // This is set just before we create a weapon or entity
-const char *g_szLuaExpectedScriptedLibrary = nullptr;
+extern const char *g_szLuaExpectedScriptedLibrary;	// defined in util.cpp (MSVC's PCH hid the duplicate definitions; GCC doesn't)
 
 // Macro to ensure we're in the right library when we're creating a scripted entity.
 #define LUA_EXPECTED_SCRIPTED_LIBRARY_BEGIN( libname )                                                                  \

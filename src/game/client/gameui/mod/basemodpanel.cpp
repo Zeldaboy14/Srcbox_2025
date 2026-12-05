@@ -1623,7 +1623,7 @@ void CBaseModPanel::OnCommand(const char *command)
 
 			// Construct Steam URL. Pattern is steam://run/<appid>/<language>. (e.g. Ep1 In French ==> steam://run/380/french)
 			Q_strcpy(szSteamURL, "steam://run/");
-			itoa( engine->GetAppID(), szAppId, 10 );
+			V_snprintf( szAppId, sizeof( szAppId ), "%d", engine->GetAppID() );	// itoa is MSVC-only
 			Q_strcat( szSteamURL, szAppId, sizeof( szSteamURL ) );
 			Q_strcat( szSteamURL, "/", sizeof( szSteamURL ) );
 			Q_strcat( szSteamURL, pUpdatedAudioLanguage, sizeof( szSteamURL ) );

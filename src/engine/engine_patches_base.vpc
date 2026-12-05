@@ -29,6 +29,34 @@ $Project
         }
     }
 
+    // Linux: MinHook port (thirdparty/minhook/posix) + the Windows call look-alikes from srcbox_winshim.h,
+    // and the Win32 file API bsp_compat / gma_mount use, emulated (srcbox_win32file.h)
+    $Folder "Engine Patches"
+    {
+        $File   "$SRCDIR\public\srcbox_winshim.h"
+        $File   "$SRCDIR\public\srcbox_win32file.h"
+        $File   "$SRCDIR\engine\srcbox_posix_hooks.cpp" [$POSIX]
+        {
+            $Configuration
+            {
+                $Compiler
+                {
+                    $Create/UsePrecompiledHeader	"Not Using Precompiled Headers"
+                }
+            }
+        }
+        $File   "$SRCDIR\engine\srcbox_win32file_posix.cpp" [$POSIX]
+        {
+            $Configuration
+            {
+                $Compiler
+                {
+                    $Create/UsePrecompiledHeader	"Not Using Precompiled Headers"
+                }
+            }
+        }
+    }
+
     $Folder	"Link Libraries"
     {
         $Lib    "MinHook.x64" [$WIN64]

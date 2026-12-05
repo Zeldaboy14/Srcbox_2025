@@ -95,7 +95,7 @@ public:
 		CParticleCollection *pParticles,
 		int nControlPointNumber, Vector vecPos, bool bBBoxOnly );
 
-	virtual	void CParticleSystemQuery::GetControllingObjectOBBox( 
+	virtual	void GetControllingObjectOBBox( 
 		CParticleCollection *pParticles,
 		int nControlPointNumber, Vector vecMin, Vector vecMax );
 	

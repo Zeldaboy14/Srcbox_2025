@@ -5,14 +5,22 @@
 // $NoKeywords: $
 //===========================================================================//
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <stdio.h>
+#ifdef _WIN32
 #include <io.h>
+#endif
 #include <tier0/dbg.h>
+#ifdef _WIN32
 #include <direct.h>
+#else
+#include <unistd.h>
+#endif
 
 #ifdef SendMessage
 #undef SendMessage
@@ -83,7 +91,7 @@ IEngineVGui *enginevguifuncs = NULL;
 vgui::ISurface *enginesurfacefuncs = NULL;
 IAchievementMgr *achievementmgr = NULL;
 
-CGameUI *g_pGameUI = NULL;
+static CGameUI *g_pGameUI = NULL;	// file-local: cdll_client_int.cpp has its own g_pGameUI (an IGameUI *), which only MSVC's type-decorated names kept apart
 
 class CLoadingDialog;
 vgui::DHANDLE<CLoadingDialog> g_hLoadingDialog;
@@ -290,9 +298,8 @@ void CGameUI::PlayGameStartupSound()
 	// did we find any?
 	if ( fileNames.Count() > 0 )
 	{
-		SYSTEMTIME SystemTime;
-		GetSystemTime( &SystemTime );
-		int index = SystemTime.wMilliseconds % fileNames.Count();
+		// a pseudo-random pick: the current millisecond
+		int index = (int)( Plat_MSTime() % 1000 ) % fileNames.Count();
 
 		if ( fileNames.IsValidIndex( index ) && fileNames[index] )
 		{
@@ -364,7 +371,7 @@ void CGameUI::Start()
 		waitResult = Sys_WaitForSingleObject(g_hWaitMutex, 0);
 		if (waitResult == SYS_WAIT_OBJECT_0 || waitResult == SYS_WAIT_ABANDONED)
 		{
-			Sys_EnumWindows(SendShutdownMsgFunc, 1);
+			Sys_EnumWindows((void *)SendShutdownMsgFunc, 1);
 		}
 	}
 
@@ -395,7 +402,20 @@ bool CGameUI::FindPlatformDirectory(char *platformDir, int bufferSize)
 	if ( platformDir[0] == '\0' )
 	{
 		// we're not under steam, so setup using path relative to game
+#ifdef _WIN32
 		if ( ::GetModuleFileName( ( HINSTANCE )GetModuleHandle( NULL ), platformDir, bufferSize ) )
+#else
+		ssize_t nLen = readlink( "/proc/self/exe", platformDir, bufferSize - 1 );
+		if ( nLen > 0 )
+			platformDir[nLen] = 0;
+		if ( nLen > 0 && V_strrchr( platformDir, '/' ) )
+		{
+			*V_strrchr( platformDir, '/' ) = 0;
+			Q_strncat( platformDir, "/platform/", bufferSize, COPY_ALL_CHARACTERS );
+			return true;
+		}
+		if ( false )
+#endif
 		{
 			char *lastslash = strrchr(platformDir, '\\'); // this should be just before the filename
 			if ( lastslash )

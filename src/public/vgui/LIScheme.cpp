@@ -87,7 +87,7 @@ LUA_BINDING_BEGIN( Scheme, GetColor, "class", "Returns the color for the specifi
     lua_IScheme *scheme = LUA_BINDING_ARGUMENT( luaL_checkischeme, 1, "scheme" );
     const char *colorName = LUA_BINDING_ARGUMENT( luaL_checkstring, 2, "colorName" );
     Color &defaultColor = LUA_BINDING_ARGUMENT( luaL_checkcolor, 3, "defaultColor" );
-    Color &color = scheme->GetColor( colorName, defaultColor );
+    Color color = scheme->GetColor( colorName, defaultColor );
     lua_pushcolor( L, color );
     return 1;
 }

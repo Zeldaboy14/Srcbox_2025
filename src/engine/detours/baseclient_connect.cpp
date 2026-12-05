@@ -3,7 +3,9 @@
 #include "inetchannel.h"
 #include <util.h>
 //#include <netadr.h>
+#ifdef _WIN32
 #include <psapi.h>
+#endif
 #include "util/networkmanager.h"
 
 // CBaseClient::Connect (__thiscall on x86, see EP_EDX)
@@ -15,7 +17,39 @@ typedef void( __fastcall *Function_BaseClient_Connect_t )(
     bool isFakePlayer,
     int challenge );
 
-#ifdef PLATFORM_64BITS
+#if !defined( _WIN32 )
+/*
+    Linux bin/linux64/engine.so (stripped; found through its "CBaseClient::Connect"
+    COM_TimestampedLog string, at 0x39DB20 in that build):
+    ```
+    55                  push rbp
+    31 C0               xor eax, eax
+    48 89 E5            mov rbp, rsp
+    41 57               push r15
+    49 89 F7            mov r15, rsi            ; playerName
+    41 56               push r14
+    49 89 CE            mov r14, rcx            ; netChannel
+    41 55 41 54         push r13; push r12
+    49 89 FC            mov r12, rdi            ; this
+    53                  push rbx
+    48 8D 3D ? ? ? ?    lea rdi, "CBaseClient::Connect"
+    44 89 C3            mov ebx, r8d            ; isFakePlayer
+    48 83 EC 18         sub rsp, 18h
+    89 55 CC            mov [rbp-34h], edx      ; userID
+    44 89 4D C8         mov [rbp-38h], r9d      ; challenge
+    E8                  call COM_TimestampedLog
+    ```
+*/
+const char *CLIENT_CONNECT_SIG =
+    "\x55\x31\xC0\x48\x89\xE5\x41\x57\x49\x89\xF7\x41\x56\x49\x89\xCE"
+    "\x41\x55\x41\x54\x49\x89\xFC\x53\x48\x8D\x3D\x00\x00\x00\x00\x44"
+    "\x89\xC3\x48\x83\xEC\x18\x89\x55\xCC\x44\x89\x4D\xC8\xE8";
+const char *CLIENT_CONNECT_MASK =
+    "xxxxxxxxxxxxxxxx"
+    "xxxxxxxxxxx????x"
+    "xxxxxxxxxxxxxx";
+
+#elif defined( PLATFORM_64BITS )
 
 /*
     To find the CBaseClient::Connect pattern, we can use the fact that the first
@@ -155,7 +189,13 @@ void __fastcall DetourClientConnect(
 
 #ifdef PLATFORM_64BITS
     BEGIN_MEMORY_LAYOUT( Client, thisClient );
+#ifdef _WIN32
     SKIP_UNKNOWN_TO( Client, 16 );
+#else
+    // Linux engine.so: the same fields 8 bytes further on (Connect stores m_UserID at
+    // [this+20h] and m_ConVars at [this+98h]; Windows x64 has 18h and 90h)
+    SKIP_UNKNOWN_TO( Client, 24 );
+#endif
 
     DEFINE_INT( Client, clientSlot );
     DEFINE_INT( Client, entityIndex );
@@ -275,7 +315,7 @@ void ApplyClientConnectDetour()
 
     SetDefLessFunc( connectedClients );
 
-    if ( MH_CreateHook( ( LPVOID )functionAddress, &DetourClientConnect, reinterpret_cast< LPVOID * >( &OriginalClientConnect ) ) != MH_OK )
+    if ( MH_CreateHook( ( LPVOID )functionAddress, ( LPVOID )&DetourClientConnect, reinterpret_cast< LPVOID * >( &OriginalClientConnect ) ) != MH_OK )
     {
         DevWarning( "Failed to hook ClientConnect.\n" );
         Assert( 0 );

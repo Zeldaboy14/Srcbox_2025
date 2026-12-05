@@ -66,7 +66,7 @@ LUA_BINDING_END( "integer", "IME handle." )
 LUA_BINDING_BEGIN( Inputs, GetCursorPositionVcrMode, "library", "Get the cursor position using VCR mode." )
 {
     int x, y;
-    input()->GetCursorPos__USE_VCR_MODE( x, y );
+    input()->GetCursorPos( x, y );	// protected_things renames this on Windows, so the call matches there too
     lua_pushinteger( L, x );
     lua_pushinteger( L, y );
     return 2;

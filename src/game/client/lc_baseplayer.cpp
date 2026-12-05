@@ -42,7 +42,7 @@ LUA_BINDING_BEGIN( Player, SetMuted, "class", "Sets whether the player's voice c
 }
 LUA_BINDING_END()
 
-LUA_BINDING_BEGIN( Player, ShowProfile, "Opens the player's steam profile page in the steam client browser." )
+LUA_BINDING_BEGIN( Player, ShowProfile, "class", "Opens the player's steam profile page in the steam client browser." )
 {
     CBasePlayer *player = LUA_BINDING_ARGUMENT( luaL_checkplayer, 1, "player" );
 

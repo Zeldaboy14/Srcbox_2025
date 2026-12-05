@@ -313,13 +313,20 @@ jobs:
         run: |
           mkdir -p game/physbox/bin/linux64
 
-          echo "Copying Linux shared libraries..."
-          cp -f src/game/physbox/bin/linux64/*.so \
-            game/physbox/bin/linux64/ \
-            2>/dev/null || true
+          # Prebuilt third-party libraries client.so links against ( game/physbox/bin is gitignored,
+          # so the tracked copies in src/lib/public/linux64 are the source )
+          cp -f src/lib/public/linux64/libbass.so src/lib/public/linux64/libdiscord-rpc.so game/physbox/bin/linux64/
+
+          # ninja already copies the .so files to game/physbox/bin/linux64 (../game from src).
+          # They're built with -g: ~235 MB for client/server, over GitHub's 100 MB file limit.
+          # Strip the debug info (~24 MB each); the full ones stay in src/_vpc_/ninja/release/objs.
+          echo "Stripping debug info..."
+          for so in game/physbox/bin/linux64/*.so; do
+            [ -f "$so" ] && strip --strip-debug "$so"
+          done
 
           echo "Runtime files staged:"
-          find game/physbox/bin/linux64 -type f -name "*.so" -print
+          find game/physbox/bin/linux64 -type f -name "*.so" -exec ls -la {} \;
 
 
       - name: Commit binaries if changed

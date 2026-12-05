@@ -6,6 +6,7 @@
 #endif
 
 #include "MinHook.h"
+#include "srcbox_winshim.h"	// Linux: GetModuleHandle/VirtualProtect look-alikes, __fastcall
 #undef CreateEvent  // WinBase.h defines this, but it messes with out gameeventmanager->CreateEvent
 
 // Engine member functions are detoured as __fastcall. On x64 that is the only calling

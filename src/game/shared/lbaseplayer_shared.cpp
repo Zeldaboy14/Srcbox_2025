@@ -857,9 +857,10 @@ LUA_BINDING_END()
 LUA_BINDING_BEGIN( Player, PlayStepSound, "class", "Play a step sound for the player." )
 {
     lua_CBasePlayer *player = LUA_BINDING_ARGUMENT( luaL_checkplayer, 1, "player" );
+    lua_surfacedata_t surfaceData = LUA_BINDING_ARGUMENT( lua_tosurfacedata, 3, "surface data" );	// a value; its address is passed below
     player->PlayStepSound(
         LUA_BINDING_ARGUMENT( luaL_checkvector, 2, "origin" ),
-        &LUA_BINDING_ARGUMENT( lua_tosurfacedata, 3, "surface data" ),
+        &surfaceData,
         LUA_BINDING_ARGUMENT( luaL_checknumber, 4, "volume" ),
         LUA_BINDING_ARGUMENT( luaL_checkboolean, 5, "force" ) );
     return 0;
