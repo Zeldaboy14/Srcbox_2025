@@ -19,7 +19,7 @@ class CHL2MP_Player;
 #include "hl2mp_player_shared.h"
 #include "hl2mp_gamerules.h"
 #include "utldict.h"
-#include "Multiplayer\multiplayer_animstate.h"
+#include "Multiplayer/multiplayer_animstate.h"
 #ifdef LUA_SDK
 #include "lsingleluainstance.h"
 #include "hl2mp_playeranimstate.h"

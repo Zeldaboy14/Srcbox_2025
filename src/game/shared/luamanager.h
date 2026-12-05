@@ -10,7 +10,7 @@
 #include <gmod_luabase.h>
 
 #if CLIENT_DLL
-#include "..\game\client\scripted_controls\scriptedclientluapanel.h"
+#include "../game/client/scripted_controls/scriptedclientluapanel.h"
 #endif
 
 // 'LUA_ROOT' can't be "LUA_PATH" because luaconf.h uses it.
