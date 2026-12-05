@@ -51,7 +51,7 @@ $Configuration
 	}
 }
 
-$Project "Game Shaders (Garry's Mod - Physbox)"
+$Project "Game Shaders (Garrys Mod - Physbox)"
 {
 	$Folder	"Source Files"
 	{
