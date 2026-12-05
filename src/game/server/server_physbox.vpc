@@ -67,7 +67,7 @@ $Project "Server (Physbox)"
 			$File	"terror\prop_car_alarm.cpp"
 			$Folder "Director"
 			{
-				$File	"$SRCDIR\game\server\terror\director.cpp"
+				$File	"$SRCDIR\game\server\terror\Director.cpp"
 				$File	"$SRCDIR\game\server\terror\director.h"
 			}
 		}

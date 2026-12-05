@@ -11,6 +11,8 @@ $Macro GAMENAME     "physbox"
 
 $Macro OUTBINDIR	"$SRCDIR\..\game\$GAMENAME\bin"
 $Macro OUTBINNAME	"libpng"
+// Linux: lib-prefix so dependents can link it with $ImpLib (-llibpng)
+$Macro OUTBINNAME	"liblibpng"	[$POSIX]
 
 $MacroRequired		"OUTDLLEXT" "$_DLL_EXT"
 
@@ -59,10 +61,9 @@ $Configuration
 
     $CustomBuildStep
     {
-        $Description	"Copying .lib to $OUTLIBDIR"
+        $Description	"Copying .lib to $OUTLIBDIR" [$WINDOWS]
         $CommandLine	"copy /Y $QUOTE$(OutDir)$(TargetName).lib$QUOTE $QUOTE$OUTLIBDIR\$OUTBINNAME.lib$QUOTE" [$WINDOWS]
-        $CommandLine	"cp $QUOTE$(OutDir)$(TargetName).lib$QUOTE $QUOTE$OUTLIBDIR/$OUTBINNAME.lib$QUOTE" [$LINUX]
-        $Outputs        "$OUTLIBDIR\$OUTBINNAME.lib"
+        $Outputs        "$OUTLIBDIR\$OUTBINNAME.lib" [$WINDOWS]
         //$ExecuteAfter  "BuildLink"
     }
 }

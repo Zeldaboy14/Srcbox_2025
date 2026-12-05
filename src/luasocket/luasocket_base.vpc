@@ -11,6 +11,8 @@ $Macro GAMENAME     "physbox"
 
 $Macro OUTBINDIR	"$SRCDIR\..\game\$GAMENAME\bin"
 $Macro OUTBINNAME	"luasocket"
+// Linux: lib-prefix so dependents can link it with $ImpLib (-lluasocket)
+$Macro OUTBINNAME	"libluasocket"	[$POSIX]
 
 $MacroRequired		"OUTDLLEXT" "$_DLL_EXT"
 
@@ -60,7 +62,7 @@ $Configuration
 
     $Compiler
     {
-        $AdditionalIncludeDirectories       "$BASE;$(SRCDIR)\luasocket\src;$SRCDIR\lua"
+        $AdditionalIncludeDirectories       "$BASE;$SRCDIR\luasocket\src;$SRCDIR\lua"
         $PreprocessorDefinitions            "$BASE;_CRT_SECURE_NO_WARNINGS"
         $DisableSpecificWarnings	"$BASE;4127"
 
@@ -74,12 +76,20 @@ $Configuration
 
     $CustomBuildStep
     {
-        $Description	"Copying .lib to $OUTLIBDIR"
+        $Description	"Copying .lib to $OUTLIBDIR" [$WINDOWS]
         $CommandLine	"copy /Y $QUOTE$(OutDir)$(TargetName).lib$QUOTE $QUOTE$OUTLIBDIR\$OUTBINNAME.lib$QUOTE" [$WINDOWS]
-        $CommandLine	"cp $QUOTE$(OutDir)$(TargetName).lib$QUOTE $QUOTE$OUTLIBDIR/$OUTBINNAME.lib$QUOTE" [$LINUX]
-        $Outputs        "$OUTLIBDIR\$OUTBINNAME.lib"
+        $Outputs        "$OUTLIBDIR\$OUTBINNAME.lib" [$WINDOWS]
         //$ExecuteAfter  "BuildLink"
     }
+}
+
+$Configuration
+{
+	$Linker
+	{
+		// Linux: find liblua54.so & co. next to this binary in bin/linux64
+		$GCC_ExtraLinkerFlags	"$BASE -Wl,-rpath,'$$ORIGIN'"	[$POSIX]
+	}
 }
 
 $Project "luasocket"
@@ -123,6 +133,7 @@ $Project "luasocket"
 
     $Folder	"Link Libraries"
     {
-        $Lib	"lua54"
+        $Lib	"lua54"	[$WINDOWS]
+        $ImpLib	"$SRCDIR\..\game\$GAMENAME\bin$PLATSUBDIR\lua54"	[$POSIX]
     }
 }

@@ -208,6 +208,7 @@ $Project
 	
 	$Folder "Link Libraries"
 	{
-		$Lib jpeg-static
+		$Lib jpeg-static	[$WINDOWS]
+		$Lib "$LIBCOMMON/jpeglib"	[$POSIX]
 	}
 }

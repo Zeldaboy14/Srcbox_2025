@@ -80,6 +80,15 @@ $Configuration
 	}
 }
 
+$Configuration
+{
+	$Linker
+	{
+		// Linux: find liblua54.so & co. next to this binary in bin/linux64
+		$GCC_ExtraLinkerFlags	"$BASE -Wl,-rpath,'$$ORIGIN'"	[$POSIX]
+	}
+}
+
 $Project
 {
 	$Folder "Replay"
@@ -1324,10 +1333,14 @@ $Project
         // $Lib	"$LIBCOMMON\libcurl" [$WINDOWS]
         $Lib    "$LIBCOMMON/lzma"
 		
-        $Lib	"lua54"
-        $Lib	"luasocket"
-        $Lib    "libpng"
-        $Lib    "bass"
+        $Lib	"lua54"	[$WINDOWS]
+        $ImpLib	"$SRCDIR\..\game\$GAMENAME\bin$PLATSUBDIR\lua54"	[$POSIX]
+        $Lib	"luasocket"	[$WINDOWS]
+        $ImpLib	"$SRCDIR\..\game\$GAMENAME\bin$PLATSUBDIR\luasocket"	[$POSIX]
+        $Lib    "libpng"	[$WINDOWS]
+        $ImpLib	"$SRCDIR\..\game\$GAMENAME\bin$PLATSUBDIR\libpng"	[$POSIX]
+        $Lib    "bass"	[$WINDOWS]
+        $ImpLib	"$LIBPUBLIC\bass"	[$POSIX]	// needs libbass.so (un4seen BASS for Linux) in lib/public/linux64
  	}
 
 }

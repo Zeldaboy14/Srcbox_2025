@@ -83,6 +83,15 @@ $Configuration
 	}
 }
 
+$Configuration
+{
+	$Linker
+	{
+		// Linux: find liblua54.so & co. next to this binary in bin/linux64
+		$GCC_ExtraLinkerFlags	"$BASE -Wl,-rpath,'$$ORIGIN'"	[$POSIX]
+	}
+}
+
 $Project
 {
 	$Folder "Replay"
@@ -1064,10 +1073,13 @@ $Project
 		$Lib	tier3
 		
 		$Lib    "$LIBCOMMON/lzma"
-        $Lib	"lua54"
-        $Lib	"luasocket"
-        $Lib    "libpng"
-        $Lib    "bass"
+        $Lib	"lua54"	[$WINDOWS]
+        $ImpLib	"$SRCDIR\..\game\$GAMENAME\bin$PLATSUBDIR\lua54"	[$POSIX]
+        $Lib	"luasocket"	[$WINDOWS]
+        $ImpLib	"$SRCDIR\..\game\$GAMENAME\bin$PLATSUBDIR\luasocket"	[$POSIX]
+        $Lib    "libpng"	[$WINDOWS]
+        $ImpLib	"$SRCDIR\..\game\$GAMENAME\bin$PLATSUBDIR\libpng"	[$POSIX]
+        $Lib    "bass"	[$WINDOWS]
 
 		$ImpLibexternal steam_api	[!$WIN64]
 		$ImpLibexternal steam_api64	[$WIN64]
