@@ -24,7 +24,7 @@ $Configuration
 
 }
 
-$Project "GameUI Stub [TF]"
+$Project "GameUI Stub (TF)"
 {
 	
 	$File "gameui_stub.cpp"

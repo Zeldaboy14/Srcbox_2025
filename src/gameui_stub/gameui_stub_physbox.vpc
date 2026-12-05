@@ -24,7 +24,7 @@ $Configuration
 
 }
 
-$Project "GameUI Stub [Physbox]"
+$Project "GameUI Stub (Physbox)"
 {
 	$File "gameui_stub.cpp"
 }
