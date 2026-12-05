@@ -94,16 +94,17 @@ void CClassMap::Add(const char* mapname, const char* classname, int size, DISPAT
 #endif
 {
 #if defined ( LUA_SDK )
-	for (int i = m_ClassDict.First(); i != m_ClassDict.InvalidIndex(); i = m_ClassDict.Next(i))
+	for (int i = m_ClassDict.First(); i != m_ClassDict.InvalidIndex(); )
 	{
+		const int next = m_ClassDict.Next(i);
 		classentry_t* lookup = &m_ClassDict[i];
-		if (!lookup)
-			continue;
 
 		if (!Q_stricmp(lookup->GetMapName(), mapname))
 		{
 			m_ClassDict.RemoveAt(i);
 		}
+
+		i = next;
 	}
 #else
 	const char* map = Lookup(classname);
@@ -134,19 +135,16 @@ void CClassMap::Add(const char* mapname, const char* classname, int size, DISPAT
 #ifdef LUA_SDK
 void CClassMap::RemoveAllScripted(void)
 {
-	int c = m_ClassDict.Count();
-	int i;
-
-	for (i = 0; i < c; i++)
+	for (int i = m_ClassDict.First(); i != m_ClassDict.InvalidIndex(); )
 	{
-		classentry_t* lookup = &m_ClassDict[i];
-		if (!lookup)
-			continue;
+		const int next = m_ClassDict.Next(i);
 
-		if (lookup->scripted)
+		if (m_ClassDict[i].scripted)
 		{
 			m_ClassDict.RemoveAt(i);
 		}
+
+		i = next;
 	}
 }
 #endif
@@ -154,10 +152,7 @@ void CClassMap::RemoveAllScripted(void)
 #if defined ( LUA_SDK )
 const char* CClassMap::Lookup(const char* classname)
 {
-	int c = m_ClassDict.Count();
-	int i;
-
-	for (i = 0; i < c; i++)
+	for (int i = m_ClassDict.First(); i != m_ClassDict.InvalidIndex(); i = m_ClassDict.Next(i))
 	{
 		classentry_t* lookup = &m_ClassDict[i];
 		if (!lookup)

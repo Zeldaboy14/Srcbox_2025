@@ -1953,10 +1953,6 @@ bool CHLClient::ReplayPostInit()
 #endif
 }
 
-#ifdef SWARM_INTERFACE
-void SwapDisconnectCommand();
-#endif
-
 //-----------------------------------------------------------------------------
 // Purpose: Called after client & server DLL are loaded and all systems initialized
 //-----------------------------------------------------------------------------
@@ -2034,10 +2030,6 @@ void CHLClient::PostInit()
 		r_lightmap_bicubic_set.SetValue( true );
 	}
 
-#ifdef SWARM_INTERFACE
-	SwapDisconnectCommand();
-#endif
-
 	// We don't support DX8
 	//ConVarRef mat_dxlevel("mat_dxlevel");
 	//if (mat_dxlevel.GetInt() < 90)
@@ -2099,12 +2091,6 @@ void CHLClient::Shutdown( void )
 #endif // GAMEPADUI
 	
 	gHUD.Shutdown();
-	// The menu background movie panels outlive the video services; release their videos while it is still safe
-	CAnimatedBackgroundMovie::ReleaseAllVideos();
-#ifdef PLATFORM_64BITS
-	if ( g_pBackgroundMovie )
-		g_pBackgroundMovie->ClearCurrentMovie();	// the GameUI header/footer background movie
-#endif
 
 	VGui_Shutdown();
 

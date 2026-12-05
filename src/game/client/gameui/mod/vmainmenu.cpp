@@ -47,7 +47,7 @@ using namespace vgui;
 using namespace BaseModUI;
 
 //=============================================================================
-// Enabled!!!! until we fix swarm ui, DO NOT DISABLE
+// This has been fixed. leave alone unless you want the old options. TODO: make this work with the recreation panels
 static ConVar ui_old_options_menu( "ui_old_options_menu", "0", FCVAR_HIDDEN, "Brings up the old tabbed options dialog from Keyboard/Mouse when set to 1." );
 
 void OpenGammaDialog( VPANEL parent );
@@ -67,19 +67,12 @@ MainMenu::MainMenu(Panel* parent, const char* panelName) :
 	SetLowerGarnishEnabled( false );
 
 	m_iQuickJoinHelpText = MMQJHT_NONE;
-
-	// Main menu panel, which will handle the video background
-	// Srcbox: the shared one, already started by CBaseModPanel (see menu_background.h)
-	m_pMainMenuPanel = CAnimatedBackgroundMovie::GetMainMenuMovie();
 }
 
 //=============================================================================
 MainMenu::~MainMenu()
 {
 	RemoveFrameListener( this );
-
-#ifdef PLATFORM_64BITS
-#endif
 }
 
 // Re-open the main menu. Required to replication
@@ -451,11 +444,6 @@ void MainMenu::OnOpen()
 	BaseClass::OnOpen();
 
 	SetFooterState();
-
-	if (m_pMainMenuPanel)
-	{
-		m_pMainMenuPanel->StartVideoIfNeeded();
-	}
 }
 
 //=============================================================================

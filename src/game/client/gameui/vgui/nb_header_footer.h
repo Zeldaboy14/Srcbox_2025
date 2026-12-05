@@ -34,7 +34,6 @@ enum NB_Background_Style
 	NB_BACKGROUND_NONE,
 };
 
-#ifdef PLATFORM_64BITS
 class IVideoMaterial;
 
 class CBackgroundMovie
@@ -48,13 +47,13 @@ public:
 	int SetTextureMaterial();
 	void ClearCurrentMovie();
 
+	bool Draw( int x, int y, int w, int h, float flAlpha = 1.0f );
+
 	float MaxU() { if (m_flMaxU == 0) return 1.0f; return m_flMaxU; }
 	float MaxV() { if (m_flMaxV == 0) return 1.0f; return m_flMaxV; }
 	float AspectRatio() { return m_flAspectRatio; }
 
-#ifdef PLATFORM_64BITS
 	class CAnimatedBackgroundMovie* m_pMainMenuPanel;
-#endif
 
 private:
 	float m_flMaxU, m_flMaxV, m_flAspectRatio;
@@ -63,11 +62,11 @@ private:
 	int m_nTextureID;
 	char m_szCurrentMovie[ MAX_PATH ];
 	int m_nLastGameState;
+	int m_nLastUpdateFrame;
 };
 
 CBackgroundMovie* BackgroundMovie();
 extern CBackgroundMovie *g_pBackgroundMovie;
-#endif
 
 class CNB_Header_Footer : public vgui::EditablePanel
 {

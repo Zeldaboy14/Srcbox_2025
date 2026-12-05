@@ -1339,32 +1339,6 @@ void CBaseModPanel::DrawCopyStats()
 //=============================================================================
 void CBaseModPanel::PaintBackground()
 {
-	// Srcbox: the fade from the engine's startup image into the menu (CAnimatedBackgroundMovie).
-	// Drawn here too, under the menu, so the screen isn't black before the menu video's first frame;
-	// with a background map instead of a video, this is where it starts and is drawn.
-	if ( !m_LevelLoading && !GameUI().IsInLevel() )
-	{
-		if ( GameUI().IsInBackgroundLevel() )
-		{
-			CAnimatedBackgroundMovie::StartStartupFade();
-		}
-		else if ( !engine->IsConnected() )
-		{
-			// start the menu video now, not when MainMenu finally opens
-			CAnimatedBackgroundMovie::GetMainMenuMovie()->StartVideoIfNeeded();
-		}
-
-		const float flStartupFade = CAnimatedBackgroundMovie::GetStartupFadeAlpha();
-		if ( flStartupFade > 0.0f )
-		{
-			CAnimatedBackgroundMovie::DrawStartupFade( this, flStartupFade );
-		}
-	}
-
-	// Srcbox: Swarm's BackgroundMovie() path. It was left on for x86 only, but that
-	// BackgroundMovie() is now x64-only too (nb_header_footer.h), so it couldn't build;
-	// x86 uses the same menu video as x64 (CAnimatedBackgroundMovie) instead.
-#if 0
 	if ( !m_LevelLoading &&
 		!GameUI().IsInLevel() &&
 		!GameUI().IsInBackgroundLevel() )
@@ -1412,7 +1386,6 @@ void CBaseModPanel::PaintBackground()
 			}
 		}
 	}
-#endif
 }
 
 IVTFTexture *LoadVTF( CUtlBuffer &temp, const char *szFileName )

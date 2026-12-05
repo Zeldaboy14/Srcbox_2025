@@ -47,7 +47,6 @@ $Project
 				$File    "gameui\labeledcommandcombobox.h"
 				$File    "gameui\loadingdialog.h"
 				$File    "gameui\loadingtippanel.h"
-				$File    "gameui\menu_background.h"
 				$File    "gameui\modinfo.h"
 				$File    "gameui\mousemessageforwardingpanel.h"
 				$File    "gameui\multiplayeradvanceddialog.h"
@@ -92,7 +91,6 @@ $Project
 					 "gameui\loadingdialog.cpp" \
 					 "gameui\loadingtippanel.cpp" \
 					 "gameui\logofile.cpp" \
-					 "gameui\menu_background.cpp" \
 					 "gameui\modinfo.cpp" \
 					 "gameui\mousemessageforwardingpanel.cpp" \
 					 "gameui\multiplayeradvanceddialog.cpp" \
