@@ -6,13 +6,16 @@
 #include "VGUIMatSurface/IMatSystemSurface.h"
 #include "video/ivideoservices.h"
 #include "strtools.h"
+#include "materialsystem/imesh.h"
+#include "materialsystem/imaterial.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
 using namespace vgui;
 
-#ifdef PLATFORM_64BITS
+#define PHYSBOX_MAINMENU "media/mainmenu.bik"
+#define PHYSBOX_OPTIONS "media/bg_04_fx.bik"
 
 CBackgroundMovie *g_pBackgroundMovie = NULL;
 
@@ -53,7 +56,19 @@ void CBackgroundMovie::SetCurrentMovie( const char *szFilename )
 		static int g_nGlobalAVIAllocationCount = 0;
 		Q_snprintf(szMaterialName, sizeof(szMaterialName), "BackgroundAVIMaterial%i", g_nGlobalAVIAllocationCount++);
 
-		m_pMaterial = g_pVideo->CreateVideoMaterial("VideoMaterial", szFilename, "GAME", VideoPlaybackFlags::LOOP_VIDEO);
+		if ( !g_pVideo )
+			return;
+
+		m_pMaterial = g_pVideo->CreateVideoMaterial( szMaterialName, szFilename, "GAME", VideoPlaybackFlags::LOOP_VIDEO );
+
+		if ( !m_pMaterial )
+		{
+			static int s_nWarnings = 0;
+			if ( s_nWarnings++ < 3 )
+				Warning( "[Menu video] couldn't open %s ( video services result %d )\n", szFilename, ( int )g_pVideo->GetLastResult() );
+
+			Q_snprintf( m_szCurrentMovie, sizeof( m_szCurrentMovie ), "%s", szFilename );
+		}
 
 		if (m_pMaterial)
 		{
@@ -103,43 +118,126 @@ int CBackgroundMovie::SetTextureMaterial()
 
 void CBackgroundMovie::Update()
 {
+
 	if (engine->IsConnected() && GameRules())
 	{
+		// NOT USED
+#if 0
+		// used for alien swarms loading, options, etc...
+		// 
 		// Do something based on the gamerules...
 		int nGameState = 1;
 		if ( nGameState != m_nLastGameState )
 		{
 			DevMsg( "Attempting to play widescreen video\n" );
-			if ( m_pMaterial )	// Srcbox: NULL before the first movie is set
+			if ( m_pMaterial )
 				m_pMaterial->SetLooping(true);
 
-			//SetCurrentMovie( "media/BGFX_01.bik" );
-			SetCurrentMovie("media/mainmenu.webm");
-			//engine->ClientCmd("background_video mainmenu.webm");
-			//SetCurrentMovie("media/BGFX_01.bik");
+			SetCurrentMovie(PHYSBOX_OPTIONS);
 			m_nLastGameState = nGameState;
 		}
+#endif
 	}
 	else
 	{
 		int nGameState = 0;
 		if (nGameState != m_nLastGameState)
 		{
-			//SetCurrentMovie( "media/BG_02.bik" );
-			SetCurrentMovie("media/mainmenu.webm");
-			//engine->ClientCmd("background_video mainmenu.webm");
+			SetCurrentMovie(PHYSBOX_MAINMENU);
 			m_nLastGameState = nGameState;
 		}
-		//else if (nGameState == m_nLastGameState)
-		//	return;
-		//}
 	}
 
 	if (m_pMaterial)
-		m_pMaterial->Update();
+	{
+		if ( m_pMaterial->IsFinishedPlaying() )
+		{
+			char szMovie[ MAX_PATH ];
+			Q_strncpy( szMovie, m_szCurrentMovie, sizeof( szMovie ) );
+			ClearCurrentMovie();
+			m_szCurrentMovie[0] = 0;
+			SetCurrentMovie( szMovie );
+		}
+		else
+		{
+			const float flTime = m_pMaterial->GetCurrentVideoTime();
+			const float flDuration = m_pMaterial->GetVideoDuration();
+			if ( flDuration > 0.0f && flTime + 0.1f >= flDuration )
+				m_pMaterial->SetTime( 0 );
+		}
+
+		if ( m_pMaterial )
+			m_pMaterial->Update();
+	}
 }
 
+bool CBackgroundMovie::Draw( int x, int y, int w, int h, float flAlpha )
+{
+	if ( !m_pMaterial || !m_pMaterial->GetMaterial() )
+		return false;
+
+#ifdef PLATFORM_32BITS
+	if ( SetTextureMaterial() == -1 )
+		return false;
+
+	surface()->DrawSetColor( 255, 255, 255, ( int )( flAlpha * 255.0f ) );
+	surface()->DrawTexturedRect( x, y, x + ( int )( w / MaxU() ), y + ( int )( h / MaxV() ) );
+	return true;
+#else
+
+	CMatRenderContextPtr pRenderContext( materials );
+
+	pRenderContext->MatrixMode( MATERIAL_VIEW );
+	pRenderContext->PushMatrix();
+	pRenderContext->LoadIdentity();
+
+	pRenderContext->MatrixMode( MATERIAL_PROJECTION );
+	pRenderContext->PushMatrix();
+	pRenderContext->LoadIdentity();
+
+	pRenderContext->Bind( m_pMaterial->GetMaterial(), NULL );
+
+	CMeshBuilder meshBuilder;
+	IMesh *pMesh = pRenderContext->GetDynamicMesh( true );
+	meshBuilder.Begin( pMesh, MATERIAL_QUADS, 1 );
+
+	int vx, vy, vw, vh;
+	pRenderContext->GetViewport( vx, vy, vw, vh );
+
+	// screen pixels to -1..1
+	const float flLeftX = FLerp( -1, 1, 0, vw, x );
+	const float flRightX = FLerp( -1, 1, 0, vw, x + w - 1 );
+	const float flTopY = FLerp( 1, -1, 0, vh, y );
+	const float flBottomY = FLerp( 1, -1, 0, vh, y + h - 1 );
+
+	// only the part of the sheet the video fills, less a pixel so the edge doesn't bleed
+	const float flRightU = MaxU() - ( 1.0f / ( float )MAX( w, 1 ) );
+	const float flBottomV = MaxV() - ( 1.0f / ( float )MAX( h, 1 ) );
+
+	for ( int corner = 0; corner < 4; corner++ )
+	{
+		const bool bLeft = ( corner == 0 ) || ( corner == 3 );
+		meshBuilder.Position3f( bLeft ? flLeftX : flRightX, ( corner & 2 ) ? flBottomY : flTopY, 0.0f );
+		meshBuilder.Normal3f( 0.0f, 0.0f, 1.0f );
+		meshBuilder.TexCoord2f( 0, bLeft ? 0.0f : flRightU, ( corner & 2 ) ? flBottomV : 0.0f );
+		meshBuilder.TangentS3f( 0.0f, 1.0f, 0.0f );
+		meshBuilder.TangentT3f( 1.0f, 0.0f, 0.0f );
+		meshBuilder.Color4f( 1.0f, 1.0f, 1.0f, flAlpha );
+		meshBuilder.AdvanceVertex();
+	}
+
+	meshBuilder.End();
+	pMesh->Draw();
+
+	pRenderContext->MatrixMode( MATERIAL_VIEW );
+	pRenderContext->PopMatrix();
+
+	pRenderContext->MatrixMode( MATERIAL_PROJECTION );
+	pRenderContext->PopMatrix();
+
+	return true;
 #endif
+}
 
 // ======================================
 
@@ -312,30 +410,6 @@ void CNB_Header_Footer::SetMovieEnabled( bool bMovieEnabled )
 
 void CNB_Header_Footer::PaintBackground()
 {
-#ifdef PLATFORM_32BITS
-	BaseClass::PaintBackground();
-
-
-	if ( m_bMovieEnabled && BackgroundMovie() )
-	{
-		BackgroundMovie()->Update();
-		if ( BackgroundMovie()->SetTextureMaterial() != -1 )
-		{
-			surface()->DrawSetColor( 255, 255, 255, 255 );
-			surface()->DrawSetColor(255, 255, 255, 255);
-			int x, y, w, h;
-			GetBounds(x, y, w, h);
-
-
-			// center, aspect ratio
-			int width_at_ratio = h * BackgroundMovie()->AspectRatio();
-			x = (w * 0.5f) - (width_at_ratio * 0.5f);
-			width_at_ratio /= BackgroundMovie()->MaxU();
-			h /= BackgroundMovie()->MaxV();
-		}
-	}
-#endif
-
 	// test of gradient header/footer
 	/*
 	int nScreenWidth = GetWide();
