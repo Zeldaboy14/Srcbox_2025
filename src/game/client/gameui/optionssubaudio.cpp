@@ -4,11 +4,11 @@
 //
 //=============================================================================//
 
-#include "OptionsSubAudio.h"
+#include "optionssubaudio.h"
 
-#include "CvarSlider_asw.h"
-#include "EngineInterface.h"
-#include "ModInfo.h"
+#include "cvarslider_asw.h"
+#include "engineinterface.h"
+#include "modinfo.h"
 #include "vgui_controls/ComboBox.h"
 #include "vgui_controls/QueryBox.h"
 #include "tier1/KeyValues.h"

@@ -11,8 +11,8 @@
 #pragma once
 #endif
 
-#include "tier1/UtlVector.h"
-#include "tier1/UtlSymbol.h"
+#include "tier1/utlvector.h"
+#include "tier1/utlsymbol.h"
 #include "vgui_controls/PropertyPage.h"
 #include "vgui_controls/EditablePanel.h"
 class VControlsListPanel;

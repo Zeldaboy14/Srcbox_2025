@@ -5,14 +5,14 @@
 // $NoKeywords: $
 //
 //=============================================================================//
-#include "OptionsSubMouse.h"
+#include "optionssubmouse.h"
 //#include "CommandCheckButton.h"
-#include "KeyToggleCheckButton.h"
-#include "CvarNegateCheckButton.h"
-#include "CvarToggleCheckButton.h"
-#include "CvarSlider_asw.h"
+#include "keytogglecheckbutton.h"
+#include "cvarnegatecheckbutton.h"
+#include "cvartogglecheckbutton.h"
+#include "cvarslider_asw.h"
 
-#include "EngineInterface.h"
+#include "engineinterface.h"
 
 #include <KeyValues.h>
 #include <vgui/IScheme.h>

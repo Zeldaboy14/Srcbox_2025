@@ -8,7 +8,7 @@
 #define _C_GAMEINSTRUCTOR_H_
 
 #include "GameEventListener.h"
-#include "vgui_controls/phandle.h"
+#include "vgui_controls/PHandle.h"
 
 class CBaseLesson;
 

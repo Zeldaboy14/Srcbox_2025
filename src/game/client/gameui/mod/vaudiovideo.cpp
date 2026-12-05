@@ -4,14 +4,14 @@
 //
 //=====================================================================================//
 
-#include "VAudioVideo.h"
-#include "VFooterPanel.h"
-#include "VDropDownMenu.h"
-#include "VSliderControl.h"
-#include "../EngineInterface.h"
+#include "vaudiovideo.h"
+#include "vfooterpanel.h"
+#include "vdropdownmenu.h"
+#include "vslidercontrol.h"
+#include "../engineinterface.h"
 #include "../gameui_util.h"
 #include "vgui/ISurface.h"
-#include "VGenericConfirmation.h"
+#include "vgenericconfirmation.h"
 
 
 // memdbgon must be the last include file in a .cpp file!!!

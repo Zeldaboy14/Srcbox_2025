@@ -3,7 +3,7 @@
 #include "vgui_controls/Label.h"
 #include "vgui_controls/ImagePanel.h"
 #include <vgui/ISurface.h>
-#include "VGUIMatSurface/IMatSystemSurface.h"
+#include "VGuiMatSurface/IMatSystemSurface.h"
 #include "video/ivideoservices.h"
 #include "strtools.h"
 #include "materialsystem/imesh.h"

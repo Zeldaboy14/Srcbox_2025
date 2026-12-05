@@ -3,7 +3,7 @@
 #pragma once
 
 #include "GameEventListener.h"
-#include "utlstringmap.h"
+#include "UtlStringMap.h"
 
 class CGameInfoStore : public CGameEventListener
 {

@@ -26,7 +26,7 @@
 #else
 #include "recipientfilter.h"
 #include "BaseAnimatingOverlay.h"
-#include "spritetrail.h"
+#include "SpriteTrail.h"
 #include "gamerules.h"
 #ifdef HL2MP
 #include "hl2mp_gamerules.h"

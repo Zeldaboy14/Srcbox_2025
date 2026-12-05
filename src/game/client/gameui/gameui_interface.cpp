@@ -18,25 +18,25 @@
 #undef SendMessage
 #endif
 																
-#include "FileSystem.h"
-#include "GameUI_Interface.h"
-#include "Sys_Utils.h"
+#include "filesystem.h"
+#include "gameui_interface.h"
+#include "sys_utils.h"
 #include "string.h"
 #include "tier0/icommandline.h"
 
 // interface to engine
-#include "EngineInterface.h"
+#include "engineinterface.h"
 
-#include "VGuiSystemModuleLoader.h"
-#include "bitmap/TGALoader.h"
+#include "vguisystemmoduleloader.h"
+#include "bitmap/tgaloader.h"
 
-#include "GameConsole.h"
-#include "LoadingDialog.h"
-#include "ModInfo.h"
+#include "gameconsole.h"
+#include "loadingdialog.h"
+#include "modinfo.h"
 #include "game/client/IGameClientExports.h"
 #include "iachievementmgr.h"
 #include "IGameUIFuncs.h"
-#include "IEngineVGUI.h"
+#include "ienginevgui.h"
 
 // vgui2 interface
 // note that GameUI project uses ..\vgui2\include, not ..\utils\vgui\include

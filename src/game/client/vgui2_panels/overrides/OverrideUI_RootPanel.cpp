@@ -1,6 +1,6 @@
 #include "cbase.h"
-#include "overrideui_rootpanel.h"
-#include "ioverrideinterface.h"
+#include "OverrideUI_RootPanel.h"
+#include "IOverrideInterface.h"
 
 #include "vgui/ILocalize.h"
 #include "vgui/IPanel.h"

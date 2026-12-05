@@ -1,5 +1,5 @@
 ﻿#include "cbase.h"
-#include "SteamCommon.h"
+#include "steamcommon.h"
 #ifdef CLIENT_DLL
 #include "clientsteamcontext.h"
 #endif

@@ -2,7 +2,7 @@
 #include "const.h"
 #include "luamanager.h"
 #include "luasrclib.h"
-#include "../shared/multiplayer/multiplayer_animstate.h"
+#include "../shared/Multiplayer/multiplayer_animstate.h"
 #include "filesystem.h"
 #include "ienginevgui.h"
 #include "inputsystem/ButtonCode.h"

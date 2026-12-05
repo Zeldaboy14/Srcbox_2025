@@ -3,7 +3,7 @@
 #include "luasrclib.h"
 #include <lgameevents.h>
 #include <igameevents.h>
-#include <lcolor.h>
+#include <lColor.h>
 #include <LKeyValues.h>
 
 // memdbgon must be the last include file in a .cpp file!!!

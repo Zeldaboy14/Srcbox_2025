@@ -5,13 +5,13 @@
 // $NoKeywords: $
 //
 //=============================================================================//
-#include "CvarSlider_asw.h"
+#include "cvarslider_asw.h"
 #include <stdio.h>
-#include "EngineInterface.h"
+#include "engineinterface.h"
 #include "tier1/KeyValues.h"
 #include "tier1/convar.h"
 #include <vgui/IVGui.h>
-#include <vgui_controls/propertypage.h>
+#include <vgui_controls/PropertyPage.h>
 
 #define CVARSLIDER_SCALE_FACTOR 100.0f
 

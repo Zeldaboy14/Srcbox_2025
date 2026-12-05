@@ -12,7 +12,7 @@
 #endif
 
 #include <vgui_controls/Frame.h>
-#include "ScriptObject_asw.h"
+#include "scriptobject_asw.h"
 #include <vgui/KeyCode.h>
 
 //-----------------------------------------------------------------------------

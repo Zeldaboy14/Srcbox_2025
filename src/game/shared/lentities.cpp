@@ -3,7 +3,7 @@
 #include "luasrclib.h"
 #include "lbaseentity_shared.h"
 #include "basescripted.h"
-#include "mathlib/lVector.h"
+#include "mathlib/lvector.h"
 #if defined( CLIENT_DLL ) && defined( LUA_SDK )
 #include "weapon_hl2mpbase_scriptedweapon.h"
 #endif

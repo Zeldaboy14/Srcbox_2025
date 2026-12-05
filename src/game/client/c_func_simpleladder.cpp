@@ -2,7 +2,7 @@
 #include "c_func_simpleladder.h"
 #include "model_types.h"
 #ifdef HL2MP
-#include "HL2MP_Gamerules.h"
+#include "hl2mp_gamerules.h"
 #endif
 
 IMPLEMENT_CLIENTCLASS_DT( C_FuncSimpleLadder, DT_FuncSimpleLadder, CFuncSimpleLadder )

@@ -13,7 +13,7 @@
 #include "shaderapi/commandbuffer.h"
 
 // Need this for ConColorMsg
-#include "color.h"
+#include "Color.h"
 
 // Need to set the fake shadow state for spew
 #include "ProxyShaderShadow.h"

@@ -4,15 +4,15 @@
 //
 //=====================================================================================//
 
-#include "VMainMenu.h"
+#include "vmainmenu.h"
 #include "nb_header_footer.h"
-#include "../EngineInterface.h"
-#include "VFooterPanel.h"
-#include "VHybridButton.h"
-#include "VFlyoutMenu.h"
-#include "vGenericConfirmation.h"
+#include "../engineinterface.h"
+#include "vfooterpanel.h"
+#include "vhybridbutton.h"
+#include "vflyoutmenu.h"
+#include "vgenericconfirmation.h"
 #include "basemodpanel.h"
-#include "../VGuiSystemModuleLoader.h"
+#include "../vguisystemmoduleloader.h"
 
 #include "vgui/ILocalize.h"
 #include "vgui_controls/Label.h"

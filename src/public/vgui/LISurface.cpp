@@ -1,10 +1,10 @@
 #include "cbase.h"
-#include "vgui/isurface.h"
+#include "vgui/ISurface.h"
 #include "vgui/ILocalize.h"
 #include "vgui_controls/Controls.h"
 #include "luamanager.h"
 #include "luasrclib.h"
-#include "vgui/lvgui.h"
+#include "vgui/LVGUI.h"
 #include <litexture.h>
 #include <cpng.h>
 #include "VGuiMatSurface/IMatSystemSurface.h"

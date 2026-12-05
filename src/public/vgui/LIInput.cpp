@@ -1,5 +1,5 @@
 #include <cbase.h>
-#include "vgui/iinput.h"
+#include "vgui/IInput.h"
 #include "vgui_controls/Controls.h"
 #include <luamanager.h>
 #include "luasrclib.h"

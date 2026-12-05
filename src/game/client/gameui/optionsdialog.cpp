@@ -5,7 +5,7 @@
 // $NoKeywords: $
 //=============================================================================//
 
-#include "OptionsDialog.h"
+#include "optionsdialog.h"
 
 #include "vgui_controls/Button.h"
 #include "vgui_controls/CheckButton.h"
@@ -19,17 +19,17 @@
 #include "vgui/IVGui.h"
 
 #include "KeyValues.h"
-#include "OptionsSubKeyboard.h"
-#include "OptionsSubMouse.h"
-#include "OptionsSubAudio.h"
-#include "OptionsSubVideo.h"
-#include "OptionsSubVoice.h"
-#include "OptionsSubMultiplayer.h"
-#include "OptionsSubDifficulty.h"
+#include "optionssubkeyboard.h"
+#include "optionssubmouse.h"
+#include "optionssubaudio.h"
+#include "optionssubvideo.h"
+#include "optionssubvoice.h"
+#include "optionssubmultiplayer.h"
+#include "optionssubdifficulty.h"
 #if 0
-#include "OptionsSubPortal.h"
+#include "optionssubportal.h"
 #endif
-#include "ModInfo.h"
+#include "modinfo.h"
 
 using namespace vgui;
 

@@ -3,7 +3,7 @@
 #include "luasrclib.h"
 #include "lbaseentity_shared.h"
 #include "basescripted.h"
-#include "mathlib/lVector.h"
+#include "mathlib/lvector.h"
 #include <ai_basenpc.h>
 #include <ai_squad.h>
 

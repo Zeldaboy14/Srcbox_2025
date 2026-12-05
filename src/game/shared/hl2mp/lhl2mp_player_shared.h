@@ -5,7 +5,7 @@
 #ifdef CLIENT_DLL
 #include "c_hl2mp_player.h"
 #else
-#include "HL2MP_player.h"
+#include "hl2mp_player.h"
 #endif
 
 /* type for CExperiment_Player functions */

@@ -12,7 +12,7 @@
 #endif
 #include "gamerules.h"
 #ifdef CLIENT_DLL
-#include "ClientEffectPrecacheSystem.h"
+#include "clienteffectprecachesystem.h"
 #include "clientmode_shared.h"
 #include "c_baseplayer.h"
 #endif
@@ -33,12 +33,12 @@
 #ifndef CLIENT_DLL
 #include "player_pickup.h"
 #endif
-#include "soundemittersystem/isoundemittersystembase.h"
+#include "SoundEmitterSystem/isoundemittersystembase.h"
 #ifdef CLIENT_DLL
 #include "model_types.h"
 #include "view_shared.h"
 #include "view.h"
-#include "sprite.h"
+#include "Sprite.h"
 #include "beamdraw.h"
 #include "iviewrender.h"
 #include "ragdoll.h"

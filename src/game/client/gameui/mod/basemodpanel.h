@@ -11,9 +11,9 @@
 #include "vgui_controls/Frame.h"
 #include "vgui_controls/Button.h"
 #include "tier1/utllinkedlist.h"
-#include "../OptionsDialog.h"
-#include "../CreateMultiplayerGameDialog.h"
-#include "../OptionsSubKeyboard.h"
+#include "../optionsdialog.h"
+#include "../createmultiplayergamedialog.h"
+#include "../optionssubkeyboard.h"
 
 static ConVar ui_old_menus("ui_old_menus", "0", FCVAR_HIDDEN, "Brings up the old vgui panels that are recreated.");
 

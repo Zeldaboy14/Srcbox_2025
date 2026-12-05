@@ -1,10 +1,10 @@
 #include "cbase.h"
-#include "vgui/ischeme.h"
+#include "vgui/IScheme.h"
 #include "vgui_controls/Controls.h"
 #include "luamanager.h"
 #include "luasrclib.h"
-#include "vgui/lischeme.h"
-#include "vgui/lvgui.h"
+#include "vgui/LIScheme.h"
+#include "vgui/LVGUI.h"
 
 #include "scripted_controls/lPanel.h"
 #include "lColor.h"

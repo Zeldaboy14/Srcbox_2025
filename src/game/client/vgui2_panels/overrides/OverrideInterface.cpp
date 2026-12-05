@@ -1,6 +1,6 @@
 #include "cbase.h"
-#include "ioverrideinterface.h"
-#include "Overrideui_RootPanel.h"
+#include "IOverrideInterface.h"
+#include "OverrideUI_RootPanel.h"
 
 // Derived class of override interface
 class COverrideInterface : public IOverrideInterface

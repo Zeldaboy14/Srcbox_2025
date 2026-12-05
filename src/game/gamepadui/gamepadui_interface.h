@@ -10,7 +10,7 @@
 #include "engine/IEngineSound.h"
 #include "gamepadui_gradient_helper.h"
 //#include "GameUI/IGameUI.h"
-#include "../game/client/GameUI/gameui_interface.h"
+#include "../game/client/gameui/gameui_interface.h"
 #include "iachievementmgr.h"
 #include "ienginevgui.h"
 #include "ivrenderview.h"

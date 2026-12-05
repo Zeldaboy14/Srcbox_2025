@@ -9,7 +9,7 @@
 #include <stdio.h>
 #include <time.h>
 
-#include "CreateMultiplayerGameGameplayPage.h"
+#include "createmultiplayergamegameplaypage.h"
 
 using namespace vgui;
 
@@ -20,9 +20,9 @@ using namespace vgui;
 #include <vgui_controls/Label.h>
 #include <vgui_controls/TextEntry.h>
 
-#include "FileSystem.h"
-#include "PanelListPanel.h"
-#include "ScriptObject_asw.h"
+#include "filesystem.h"
+#include "panellistpanel.h"
+#include "scriptobject_asw.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>

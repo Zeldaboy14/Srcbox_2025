@@ -6,8 +6,8 @@
 //=============================================================================//
 
 #include "winlite.h"
-#include "Sys_Utils.h"
-#include "EngineInterface.h"
+#include "sys_utils.h"
+#include "engineinterface.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"

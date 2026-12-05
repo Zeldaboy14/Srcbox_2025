@@ -4,13 +4,13 @@
 //
 //=====================================================================================//
 #include "cbase.h"
-#include "VGameSettings.h"
+#include "vgamesettings.h"
 #include "KeyValues.h"
-#include "VDropDownMenu.h"
-#include "VHybridButton.h"
-#include "VFooterPanel.h"
+#include "vdropdownmenu.h"
+#include "vhybridbutton.h"
+#include "vfooterpanel.h"
 #include "vgui/ISurface.h"
-#include "EngineInterface.h"
+#include "engineinterface.h"
 #include "vgui_controls/ImagePanel.h"
 #include "nb_header_footer.h"
 #include "fmtstr.h"

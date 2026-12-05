@@ -8,7 +8,7 @@
 #define __VMAINMENU_H__
 
 #include "basemodui.h"
-#include "VFlyoutMenu.h"
+#include "vflyoutmenu.h"
 #ifdef GAMEPADUI
 #include "../../../gamepadui/gamepadui_frame.h"
 #include "../../../gamepadui/gamepadui_button.h"

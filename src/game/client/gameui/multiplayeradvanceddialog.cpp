@@ -7,7 +7,7 @@
 
 #include <time.h>
 
-#include "MultiplayerAdvancedDialog.h"
+#include "multiplayeradvanceddialog.h"
 
 #include <vgui/ILocalize.h>
 #include <vgui/ISurface.h>
@@ -19,10 +19,10 @@
 #include <vgui_controls/CheckButton.h>
 #include <vgui_controls/ComboBox.h>
 #include <vgui_controls/TextEntry.h>
-#include "PanelListPanel.h"
+#include "panellistpanel.h"
 #include <vgui/IInput.h>
 
-#include "FileSystem.h"
+#include "filesystem.h"
 #include "fmtstr.h"
 
 
