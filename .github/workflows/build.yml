@@ -224,7 +224,7 @@ jobs:
             echo "No binary changes"
           else
             git commit -m "ci: update binaries from ${{ github.sha }}"
-            git pull --rebase
+            git pull --rebase --autostash
             git push
           fi
 
@@ -334,6 +334,6 @@ jobs:
             echo "No binary changes"
           else
             git commit -m "ci: update Linux binaries from ${{ github.sha }}"
-            git pull --rebase
+            git pull --rebase --autostash
             git push
           fi
