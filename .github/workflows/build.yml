@@ -158,6 +158,7 @@ jobs:
           EOF
 
           chmod +x create_physbox.sh
+          mkdir -p "$HOME/.ccache"
 
           ./create_physbox.sh
 
@@ -262,6 +263,9 @@ jobs:
           # Windows executable
           if [ -f game/physbox/physbox_win64.exe ]; then
             git add -f game/physbox/physbox_win64.exe
+          fi
+          if [ -f game/physbox/physbox_win32.exe ]; then
+            git add -f game/physbox/physbox_win32.exe
           fi
 
           if git diff --cached --quiet; then

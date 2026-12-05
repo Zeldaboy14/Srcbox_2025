@@ -23,12 +23,17 @@ function run_in_sniper() {
         mod_base_dir=$(dirname -- "$mod_src_dir")
 
         image="registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest"
+        # CI runners have no ccache dir yet, and podman refuses to bind-mount a missing path
+        mkdir -p -- "${CCACHE_DIR:-$HOME/.ccache}"
+        # Only ask for a TTY when there is one (GitHub Actions has none)
+        tty_flags="-i"
+        if [[ -t 0 && -t 1 ]]; then tty_flags="-it"; fi
         echo "Running script inside $image"
         exec podman run \
             --env "$check_env=$script_file" \
             --env "CCACHE_DIR=${CCACHE_DIR:-$HOME/.ccache}" \
             --userns=keep-id \
-            --rm -it \
+            --rm $tty_flags \
             --mount type=bind,\"source="${CCACHE_DIR:-$HOME/.ccache}"\",\"target="${CCACHE_DIR:-$HOME/.ccache}"\" \
             --mount type=bind,\"source="$mod_base_dir"\",target=/my_mod/ \
             "$image" \
