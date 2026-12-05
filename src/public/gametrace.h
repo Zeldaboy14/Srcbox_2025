@@ -97,7 +97,7 @@ public:
 #endif
 };
 
-extern CGameTrace;
+// extern CGameTrace;  // declares nothing (MSVC warns, GCC errors)
 
 //-----------------------------------------------------------------------------
 // Returns true if there was any kind of impact at all
@@ -195,7 +195,7 @@ public:
 	CUtlVector<IHandleEntity*>	m_aEntityList;
 };
 
-extern CGameTrace;
+// extern CGameTrace;  // declares nothing (MSVC warns, GCC errors)
 
 #endif // GAMETRACE_H
 
