@@ -158,6 +158,7 @@ jobs:
           EOF
 
           chmod +x create_physbox.sh
+          chmod +x devtools/bin/vpc devtools/gendbg.sh
           mkdir -p "$HOME/.ccache"
 
           ./create_physbox.sh
