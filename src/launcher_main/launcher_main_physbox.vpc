@@ -10,6 +10,11 @@ $Configuration
 	{
 		$PreprocessorDefinitions	"$BASE;MOD_APPID=243750" // Replace with your appid if you ship on Steam.
 	}
+
+	$ManifestTool
+	{
+		$AdditionalManifestFiles	"$BASE;$SRCDIR\public\windows_default.manifest" [$WINDOWS]
+	}
 }
 
 $Project "Launcher Main (Physbox)"
