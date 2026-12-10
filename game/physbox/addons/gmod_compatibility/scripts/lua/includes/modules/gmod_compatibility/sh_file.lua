@@ -339,6 +339,9 @@ end
 -- Returns the last modified time of a file or folder in Unix time
 function file.Time(path, gamePath)
     path, gamePath = translatePath(path, gamePath)
+    if (not Files.Time) then
+        return 0 -- needs the rebuilt game DLLs ( lfilesystem.cpp )
+    end
     return Files.Time(path, gamePath or "DATA")
 end
 

@@ -516,7 +516,13 @@ void GetSequenceLinearMotion( CStudioHdr *pstudiohdr, int iSequence, const float
 {
 	if ( !pstudiohdr)
 	{
+#ifndef LUA_SDK
 		ExecuteNTimes( 20, Msg( "Bad pstudiohdr in GetSequenceLinearMotion()!\n" ) );
+#endif
+		// Srcbox: a viewmodel with no model ( SWEP.ViewModel = "", GMod's cameras ) lands here
+		// every time it animates; that's normal for those, so say nothing
+		if ( pVec )
+			pVec->Init();
 		return;
 	}
 

@@ -1,5 +1,6 @@
 #include "cbase.h"
 #include <string>
+#include <time.h>
 #include "utlbuffer.h"
 #include "UtlStringMap.h"
 #include "activitylist.h"
@@ -1094,6 +1095,47 @@ static int luasrc_CustomModuleLoader( lua_State *L )
     return 2;
 }
 
+//-----------------------------------------------------------------------------
+// The date this DLL was built, "2026.12.06" ( MenuSystem.GetVersion, shown in the
+// menu's top right corner like Garry's Mod's 2016 menus ). On Windows it comes
+// from this DLL's link time in its PE header, so it is right even when this
+// file wasn't recompiled; elsewhere ( and if that looks wrong ) from __DATE__,
+// which a clean build ( the CI's ) sets right. UTC.
+//-----------------------------------------------------------------------------
+#ifdef _WIN32
+extern "C" const unsigned char __ImageBase[];	// this module's PE image, from the linker
+#endif
+
+void luasrc_GetBuildDate( char *pszOut, int nOutSize )
+{
+	int nYear = 0, nMonth = 0, nDay = 0;
+#ifdef _WIN32
+	const unsigned char *pImage = __ImageBase;
+	const int nNtOffset = *(const int *)( pImage + 0x3C );					// IMAGE_DOS_HEADER::e_lfanew
+	const unsigned int nLinkTime = *(const unsigned int *)( pImage + nNtOffset + 8 );	// IMAGE_FILE_HEADER::TimeDateStamp
+	const time_t tLink = (time_t)nLinkTime;
+	struct tm tmLink;
+	if ( gmtime_s( &tmLink, &tLink ) == 0 && tmLink.tm_year + 1900 >= 2020 && tmLink.tm_year + 1900 < 2100 )	// not /Brepro's hash
+	{
+		nYear = tmLink.tm_year + 1900;
+		nMonth = tmLink.tm_mon + 1;
+		nDay = tmLink.tm_mday;
+	}
+#endif
+	if ( !nYear )
+	{
+		// __DATE__: "Dec  6 2026"
+		static const char *s_pszMonths = "JanFebMarAprMayJunJulAugSepOctNovDec";
+		const char *pszDate = __DATE__;
+		char szMonth[4] = { pszDate[0], pszDate[1], pszDate[2], 0 };
+		const char *pszFound = V_strstr( s_pszMonths, szMonth );
+		nMonth = pszFound ? (int)( pszFound - s_pszMonths ) / 3 + 1 : 1;
+		nDay = atoi( pszDate + 4 );
+		nYear = atoi( pszDate + 7 );
+	}
+	V_snprintf( pszOut, nOutSize, "%04d.%02d.%02d", nYear, nMonth, nDay );
+}
+
 static void base_open( lua_State *L )
 {
     /* set global _R */
@@ -1350,6 +1392,26 @@ void luasrc_init( void )
         return;
 
     g_bLuaInitialized = true;
+
+    // Srcbox: GMod's DATA path ( file.Write, file.Read and the rest default to it ) is <mod>/data.
+    // Nothing registered it, so writes went to the mod folder itself ( "Requested non-existent
+    // write path DATA!" ) and reads with "DATA" found nothing. Added once ( the filesystem skips
+    // a path it already has, client and server both get here ).
+    {
+        char szMod[MAX_PATH] = { 0 };
+        filesystem->GetSearchPath( "MOD", false, szMod, sizeof( szMod ) );
+        char *pszEnd = V_strstr( szMod, ";" );
+        if ( pszEnd )
+            *pszEnd = 0;
+
+        if ( szMod[0] )
+        {
+            char szData[MAX_PATH];
+            V_ComposeFileName( szMod, "data", szData, sizeof( szData ) );
+            filesystem->CreateDirHierarchy( szData, NULL );
+            filesystem->AddSearchPath( szData, "DATA", PATH_ADD_TO_TAIL );
+        }
+    }
 
     L = lua_open();
 

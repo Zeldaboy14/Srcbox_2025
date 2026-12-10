@@ -1709,6 +1709,12 @@ NavErrorType CNavMesh::Load( void )
 
 	WarnIfMeshNeedsAnalysis( version );
 
+#ifdef SRCBOX
+	extern void NavWatch_Arm( void );
+	if ( loadResult == NAV_OK )
+		NavWatch_Arm();		// nav_watch_area, a debugging aid ( end of this file )
+#endif
+
 	return loadResult;
 }
 
@@ -1828,3 +1834,229 @@ NavErrorType CNavMesh::PostLoad( unsigned int version )
 	
 	return NAV_OK;
 }
+
+
+//--------------------------------------------------------------------------------------------------------------
+// Srcbox: nav_watch_area <id>, a debugging aid ( Windows, 64-bit ). Once the next nav mesh has
+// loaded, a hardware write watch goes on the first 8 bytes of that area ( its vtable pointer,
+// which nothing should ever write after load ). Whatever writes there is logged to the console
+// ( the instruction and its callers, as module+offset ) and, under a debugger, breaks right
+// there. The watch comes off when the mesh is destroyed. 0 = off.
+//--------------------------------------------------------------------------------------------------------------
+#if defined( SRCBOX ) && defined( _WIN64 )
+
+#include "tier0/memdbgoff.h"
+#include <windows.h>
+#include <tlhelp32.h>
+#include <process.h>
+#include "tier0/memdbgon.h"
+
+// ( CreateThread and WaitForSingleObject are renamed by protected_things.h for VCR mode, hence
+// _beginthreadex and WaitForSingleObjectEx below )
+
+static ConVar nav_watch_area( "nav_watch_area", "0", 0, "Srcbox debugging: after the next nav mesh loads, catch whatever writes over this area's vtable pointer ( logs it, breaks under a debugger ). 0 = off." );
+
+static void *s_pNavWatchAddr = NULL;
+static unsigned int s_nNavWatchID = 0;
+static PVOID s_hNavWatchHandler = NULL;
+static volatile LONG s_nNavWatchHits = 0;
+
+// Everything also goes to navwatch.log next to the .exe ( plain Win32, safe inside the exception
+// handler, and it survives the map load failing )
+static void NavWatch_Log( const char *pszFormat, ... )
+{
+	char szLine[1024];
+	va_list args;
+	va_start( args, pszFormat );
+	Q_vsnprintf( szLine, sizeof( szLine ), pszFormat, args );
+	va_end( args );
+
+	Warning( "%s", szLine );
+
+	char szPath[MAX_PATH];
+	DWORD nLen = GetModuleFileNameA( NULL, szPath, sizeof( szPath ) );
+	while ( nLen > 0 && szPath[nLen - 1] != '\\' && szPath[nLen - 1] != '/' )
+		nLen--;
+	szPath[nLen] = 0;
+	Q_strncat( szPath, "navwatch.log", sizeof( szPath ) );
+
+	HANDLE hFile = CreateFileA( szPath, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
+	if ( hFile != INVALID_HANDLE_VALUE )
+	{
+		DWORD nWritten = 0;
+		WriteFile( hFile, szLine, (DWORD)V_strlen( szLine ), &nWritten, NULL );
+		CloseHandle( hFile );
+	}
+}
+
+static void NavWatch_Describe( DWORD64 addr, char *pszOut, int nOutSize )
+{
+	HMODULE hModule = NULL;
+	char szModule[MAX_PATH] = "?";
+	if ( GetModuleHandleExA( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)addr, &hModule ) && hModule )
+	{
+		GetModuleFileNameA( hModule, szModule, sizeof( szModule ) );
+		Q_snprintf( pszOut, nOutSize, "%s+0x%llx", V_UnqualifiedFileName( szModule ), (unsigned long long)( addr - (DWORD64)hModule ) );
+	}
+	else
+	{
+		Q_snprintf( pszOut, nOutSize, "0x%llx", (unsigned long long)addr );
+	}
+}
+
+static LONG CALLBACK NavWatch_Handler( PEXCEPTION_POINTERS pInfo )
+{
+	if ( pInfo->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP )
+		return EXCEPTION_CONTINUE_SEARCH;
+
+	CONTEXT *pContext = pInfo->ContextRecord;
+	if ( !( pContext->Dr6 & 1 ) )		// not our watch ( slot 0 )
+		return EXCEPTION_CONTINUE_SEARCH;
+	pContext->Dr6 = 0;
+
+	// Only the first few, in case something writes in a loop
+	if ( InterlockedIncrement( &s_nNavWatchHits ) <= 4 )
+	{
+		char szWhere[MAX_PATH + 32];
+		NavWatch_Describe( pContext->Rip, szWhere, sizeof( szWhere ) );
+		NavWatch_Log( "nav_watch_area: area #%u ( %p ) was written to, now %p. Thread %lu, by the instruction before %s\n",
+			s_nNavWatchID, s_pNavWatchAddr, *(void **)s_pNavWatchAddr, GetCurrentThreadId(), szWhere );
+
+		// Walk the writer's stack from its context
+		CONTEXT walk = *pContext;
+		for ( int i = 0; i < 24 && walk.Rip; i++ )
+		{
+			DWORD64 imageBase = 0;
+			PRUNTIME_FUNCTION pFunction = RtlLookupFunctionEntry( walk.Rip, &imageBase, NULL );
+			if ( pFunction )
+			{
+				PVOID pHandlerData = NULL;
+				DWORD64 establisherFrame = 0;
+				RtlVirtualUnwind( UNW_FLAG_NHANDLER, imageBase, walk.Rip, pFunction, &walk, &pHandlerData, &establisherFrame, NULL );
+			}
+			else
+			{
+				// a leaf function: the return address is on top of the stack
+				walk.Rip = *(DWORD64 *)walk.Rsp;
+				walk.Rsp += 8;
+			}
+
+			if ( !walk.Rip )
+				break;
+
+			NavWatch_Describe( walk.Rip, szWhere, sizeof( szWhere ) );
+			NavWatch_Log( "    called from %s\n", szWhere );
+		}
+
+	}
+
+	return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+// Debug register slot 0 on every thread of the process ( pAddr = NULL clears it ). Run on a
+// thread of its own so every other thread can be suspended while it's changed.
+static unsigned int __stdcall NavWatch_SetThreads( void *pAddr )
+{
+	const DWORD nProcess = GetCurrentProcessId();
+	const DWORD nSelf = GetCurrentThreadId();
+
+	HANDLE hSnapshot = CreateToolhelp32Snapshot( TH32CS_SNAPTHREAD, 0 );
+	if ( hSnapshot == INVALID_HANDLE_VALUE )
+		return 0;
+
+	DWORD nThreads = 0;
+	THREADENTRY32 entry;
+	entry.dwSize = sizeof( entry );
+	for ( BOOL bMore = Thread32First( hSnapshot, &entry ); bMore; bMore = Thread32Next( hSnapshot, &entry ) )
+	{
+		if ( entry.th32OwnerProcessID != nProcess || entry.th32ThreadID == nSelf )
+			continue;
+
+		HANDLE hThread = OpenThread( THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_SUSPEND_RESUME, FALSE, entry.th32ThreadID );
+		if ( !hThread )
+			continue;
+
+		if ( SuspendThread( hThread ) != (DWORD)-1 )
+		{
+			CONTEXT context;
+			memset( &context, 0, sizeof( context ) );
+			context.ContextFlags = CONTEXT_DEBUG_REGISTERS;
+			if ( GetThreadContext( hThread, &context ) )
+			{
+				context.Dr7 &= ~(DWORD64)0x000F0003;		// slot 0: enable bits, type and length
+				if ( pAddr )
+				{
+					context.Dr0 = (DWORD64)pAddr;
+					context.Dr7 |= 1 | ( 1 << 16 ) | ( 2 << 18 );	// local enable, break on write, 8 bytes
+				}
+				else
+				{
+					context.Dr0 = 0;
+				}
+				if ( SetThreadContext( hThread, &context ) )
+					nThreads++;
+			}
+			ResumeThread( hThread );
+		}
+		CloseHandle( hThread );
+	}
+	CloseHandle( hSnapshot );
+	return nThreads;
+}
+
+static DWORD NavWatch_Apply( void *pAddr )
+{
+	DWORD nThreads = 0;
+	HANDLE hThread = (HANDLE)_beginthreadex( NULL, 0, NavWatch_SetThreads, pAddr, 0, NULL );
+	if ( hThread )
+	{
+		WaitForSingleObjectEx( hThread, 5000, FALSE );
+		GetExitCodeThread( hThread, &nThreads );
+		CloseHandle( hThread );
+	}
+	return nThreads;
+}
+
+void NavWatch_Arm( void )
+{
+	const unsigned int nID = (unsigned int)nav_watch_area.GetInt();
+	if ( !nID || s_pNavWatchAddr )
+		return;
+
+	CNavArea *pArea = TheNavMesh->GetNavAreaByID( nID );
+	if ( !pArea )
+	{
+		Warning( "nav_watch_area: this map's nav mesh has no area #%u\n", nID );
+		return;
+	}
+
+	if ( !s_hNavWatchHandler )
+		s_hNavWatchHandler = AddVectoredExceptionHandler( 1, NavWatch_Handler );
+
+	s_nNavWatchHits = 0;
+	s_nNavWatchID = nID;
+	s_pNavWatchAddr = (void *)pArea;
+	const DWORD nThreads = NavWatch_Apply( s_pNavWatchAddr );
+	ConVarRef mat_dxlevel( "mat_dxlevel" );
+	ConVarRef m_NumPixelShaderConstants( "m_NumPixelShaderConstants" );
+	NavWatch_Log( "nav_watch_area: watching area #%u at %p ( vtable pointer %p ) on %lu threads. mat_dxlevel %s, m_NumPixelShaderConstants %s\n",
+		nID, s_pNavWatchAddr, *(void **)s_pNavWatchAddr, nThreads,
+		mat_dxlevel.IsValid() ? mat_dxlevel.GetString() : "?", m_NumPixelShaderConstants.IsValid() ? m_NumPixelShaderConstants.GetString() : "?" );
+}
+
+void NavWatch_Disarm( void )
+{
+	if ( !s_pNavWatchAddr )
+		return;
+
+	NavWatch_Apply( NULL );
+	NavWatch_Log( "nav_watch_area: stopped watching area #%u ( %s )\n", s_nNavWatchID, s_nNavWatchHits ? "it was written to, see above" : "nothing wrote to it" );
+	s_pNavWatchAddr = NULL;
+}
+
+#else
+
+void NavWatch_Arm( void ) {}
+void NavWatch_Disarm( void ) {}
+
+#endif

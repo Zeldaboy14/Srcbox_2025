@@ -1030,6 +1030,15 @@ public:
 			return;
 #endif
 
+#ifdef LUA_SDK
+		// Srcbox: like GMod, a sound nobody precached is precached when it's played, instead of
+		// "SV_StartSound: ... not precached" and silence
+		if ( params.soundname[0] && !enginesound->IsSoundPrecached( params.soundname ) )
+		{
+			enginesound->PrecacheSound( params.soundname, true );
+		}
+#endif
+
 #if defined( _DEBUG ) && !defined( CLIENT_DLL )
 		if ( !enginesound->IsSoundPrecached( params.soundname ) )
 		{
@@ -1110,6 +1119,15 @@ public:
 			{
 				WaveTrace( ep.m_pSoundName, "Emitsound" );
 			}
+
+#ifdef LUA_SDK
+			// Srcbox: raw wave names from Lua ( Entity:EmitSound( "foo/bar.wav" ) ) are precached
+			// when played, like GMod
+			if ( ep.m_pSoundName && ep.m_pSoundName[0] && !enginesound->IsSoundPrecached( ep.m_pSoundName ) )
+			{
+				enginesound->PrecacheSound( ep.m_pSoundName, true );
+			}
+#endif
 
 #if defined( _DEBUG ) && !defined( CLIENT_DLL )
 			if ( !enginesound->IsSoundPrecached( ep.m_pSoundName ) )

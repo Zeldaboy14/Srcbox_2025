@@ -757,6 +757,23 @@ LUA_BINDING_BEGIN( MessageWriter, WriteBitLong, "class", "Writes an signed/unsig
 }
 LUA_BINDING_END()
 
+// Srcbox: how much has been written ( GMod's net.BytesWritten )
+LUA_BINDING_BEGIN( MessageWriter, GetNumBytesWritten, "class", "Gets the number of bytes written so far." )
+{
+    bf_write *bf = LUA_BINDING_ARGUMENT( luaL_checkbf_write, 1, "writer" );
+    lua_pushinteger( L, bf->GetNumBytesWritten() );
+    return 1;
+}
+LUA_BINDING_END( "integer", "The number of bytes written." )
+
+LUA_BINDING_BEGIN( MessageWriter, GetNumBitsWritten, "class", "Gets the number of bits written so far." )
+{
+    bf_write *bf = LUA_BINDING_ARGUMENT( luaL_checkbf_write, 1, "writer" );
+    lua_pushinteger( L, bf->GetNumBitsWritten() );
+    return 1;
+}
+LUA_BINDING_END( "integer", "The number of bits written." )
+
 LUA_BINDING_BEGIN( MessageWriter, __index, "class", "Returns nil." )
 {
     bf_write *MessageWriter = LUA_BINDING_ARGUMENT( luaL_checkbf_write, 1, "writer" );

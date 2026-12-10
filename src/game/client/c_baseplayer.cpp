@@ -2092,6 +2092,18 @@ void C_BasePlayer::ThirdPersonSwitch( bool bThirdperson )
 		return false;
 	}
 
+#ifdef LUA_SDK
+	// Srcbox: looking through another entity ( Player:SetViewEntity, GMod's cameras ) sees the
+	// player from outside, like GMod: draw the player model, and not the viewmodel
+	{
+		int nViewEntity = render->GetViewEntity();
+		if ( nViewEntity > 0 && nViewEntity != pLocalPlayer->entindex() && ClientEntityList().GetBaseEntity( nViewEntity ) )
+		{
+			return false;
+		}
+	}
+#endif
+
 #ifdef TF_CLIENT_DLL
 	if ( TFGameRules() && TFGameRules()->IsCompetitiveMode() && TFGameRules()->PlayersAreOnMatchSummaryStage() )
 	{

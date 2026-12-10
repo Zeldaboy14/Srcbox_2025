@@ -1009,6 +1009,8 @@ function FindMetaTable(name)
 			registry[name] = meta
 		end
 		return meta
+	elseif (name == "ConVar" and registry.ConVar == nil) then
+		name = "ConsoleVariable"
 	elseif (name == "IMaterial") then
 		name = "Material"
 	elseif (name == "ITexture") then
@@ -1422,6 +1424,21 @@ function table.insert(list, positionOrValue, value)
 end
 
 CreateConVar = function(name, value, flags, helpText, min, max)
+	-- Old ( GMod 12 era ) addons call CreateConVar( name, value, shouldSave, replicated ) with
+	-- booleans, which GMod still takes. true = archive, and a true 4th argument = replicated.
+	if (type(flags) == "boolean") then
+		flags = flags and (FCVAR_ARCHIVE or 128) or 0
+	end
+	if (type(helpText) == "boolean") then
+		if (helpText and type(flags) == "number") then
+			flags = flags | (FCVAR_REPLICATED or 8192)
+		end
+		helpText = nil
+	end
+	if (flags ~= nil and type(flags) ~= "table" and type(flags) ~= "number") then
+		flags = tonumber(flags) or 0
+	end
+
 	if (istable(flags)) then
 		if (#flags == 0) then
 			flags = 0
@@ -3950,12 +3967,27 @@ if (CLIENT) then
 
 	spawnmenu = {
 		PopulateFromTextFiles = function(callback)
-			local spawnlists = file.Find("settings/spawnlist/*.txt", "GAME")
+			-- Srcbox: the ones the spawnmenu saved ( data/settings/spawnlist, see DoSaveToTextFiles )
+			-- win over the stock ones of the same name in the game's settings/spawnlist
+			local spawnlists, fromData = {}, {}
+
+			for _, spawnlistFileName in ipairs(file.Find("settings/spawnlist/*.txt", "DATA") or {}) do
+				spawnlists[#spawnlists + 1] = spawnlistFileName
+				fromData[spawnlistFileName:lower()] = true
+			end
+
+			for _, spawnlistFileName in ipairs(file.Find("settings/spawnlist/*.txt", "GAME") or {}) do
+				if (not fromData[spawnlistFileName:lower()]) then
+					spawnlists[#spawnlists + 1] = spawnlistFileName
+				end
+			end
+
+			table.sort(spawnlists, function(a, b) return a:lower() < b:lower() end)
 
 			for _, spawnlistFileName in ipairs(spawnlists) do
 				local spawnlistKeyValues = KeyValues.Create(spawnlistFileName)
 				spawnlistKeyValues:LoadFromFile("settings/spawnlist/" .. spawnlistFileName,
-					"GAME")
+					fromData[spawnlistFileName:lower()] and "DATA" or "GAME")
 				local spawnlist = spawnlistKeyValues:ToTable()
 
 				-- KeyValues:ToTable() returns every value as a string, but sandbox compares ids as numbers
@@ -4009,7 +4041,11 @@ if (CLIENT) then
 			end
 		end,
 
+		-- Srcbox: into data/settings/spawnlist ( file.Write only writes under DATA ). The folder has
+		-- to exist first: GMod's file.Write doesn't make it, and without it nothing was saved.
 		DoSaveToTextFiles = function(props)
+			file.CreateDir("settings/spawnlist")
+
 			for filename, data in pairs(props) do
 				file.Write("settings/spawnlist/" .. filename, data.contents)
 			end
@@ -4036,6 +4072,23 @@ if (CLIENT) then
 				local preset = presetKeyValues:ToTable()
 
 				loadedPresets[directory][presetKeyValues:GetName()] = preset
+			end
+		end
+
+		-- Srcbox: and the ones the tool menus saved ( SavePresets in sh_gmod_methods.lua keeps
+		-- them as JSON in data/srcbox_presets.txt ), over the stock ones
+		local text = file.Read("srcbox_presets.txt", "DATA")
+		local saved = text and util.JSONToTable(text)
+
+		if (type(saved) == "table") then
+			for group, presets in pairs(saved) do
+				if (type(presets) == "table") then
+					loadedPresets[group] = loadedPresets[group] or {}
+
+					for name, preset in pairs(presets) do
+						loadedPresets[group][name] = preset
+					end
+				end
 			end
 		end
 

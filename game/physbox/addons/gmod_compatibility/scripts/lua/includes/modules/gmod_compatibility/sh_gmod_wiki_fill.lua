@@ -10,6 +10,21 @@ local function setDefault(tableValue, key, value)
 	end
 end
 
+-- Integer floor division. Not written with Lua 5.4's integer division operator: Srcbox's Lua reads
+-- two slashes as a comment ( like GMod's ), which cut those lines short and stopped this whole
+-- file from loading. Exact for any integers: the float estimate is corrected afterwards.
+local function intDiv(a, b)
+	local q = math.floor(a / b)
+	q = math.tointeger(q) or q
+	while (q * b > a) do
+		q = q - 1
+	end
+	while ((q + 1) * b <= a) do
+		q = q + 1
+	end
+	return q
+end
+
 local ENTITY = FindMetaTable("Entity")
 local PLAYER = FindMetaTable("Player")
 local WEAPON = FindMetaTable("Weapon")
@@ -19,7 +34,7 @@ local COLOR = FindMetaTable("Color")
 local MATRIX = FindMetaTable("VMatrix")
 local DAMAGE = FindMetaTable("CTakeDamageInfo")
 local EFFECTDATA = FindMetaTable("CEffectData")
-local CONVAR = FindMetaTable("ConVar")
+local CONVAR = FindMetaTable("ConVar") or FindMetaTable("ConsoleVariable")
 local MOVEDATA = FindMetaTable("CMoveData")
 local MATERIAL = FindMetaTable("IMaterial")
 
@@ -155,7 +170,7 @@ if (util) then
 		if (account < 0) then
 			return "STEAM_0:0:0"
 		end
-		return string.format("STEAM_0:%d:%d", account % 2, account // 2)
+		return string.format("STEAM_0:%d:%d", account % 2, intDiv(account, 2))
 	end)
 
 	setDefault(util, "IsBoxIntersectingBox", function(min1, max1, min2, max2)
@@ -475,7 +490,7 @@ if (bit) then
 
 	setDefault(bit, "tobit", tobit)
 	setDefault(bit, "arshift", function(x, n)
-		return tobit(tobit(x) // (1 << (n & 31)))	-- floor division keeps the sign
+		return tobit(intDiv(tobit(x), 1 << (n & 31)))	-- floor division keeps the sign
 	end)
 	setDefault(bit, "rol", function(x, n)
 		x, n = tobit(x) & 0xffffffff, n & 31
@@ -551,6 +566,22 @@ if (net) then
 		return nil
 	end)
 
+	-- Same for the writer: a Write-prefixed helper reaches the message being written
+	local WRITER = FindMetaTable("MessageWriter")
+	if (WRITER and WRITER.WriteSrcboxBytesWritten == nil and WRITER.GetNumBytesWritten) then
+		WRITER.WriteSrcboxBytesWritten = function(writer)
+			return writer:GetNumBytesWritten(), writer:GetNumBitsWritten()
+		end
+	end
+
+	setDefault(net, "BytesWritten", function()
+		local ok, bytes, bits = pcall(function() return net.WriteSrcboxBytesWritten() end)
+		if (ok) then
+			return bytes, bits
+		end
+		return nil
+	end)
+
 	setDefault(net, "Abort", Networks and Networks.Cancel)
 	setDefault(net, "WriteNormal", function(normal) net.WriteVectorNormal(normal) end)
 	setDefault(net, "ReadNormal", function() return net.ReadVectorNormal() end)
@@ -568,7 +599,7 @@ if (net) then
 		if (value >= 0) then
 			return tostring(value)
 		end
-		local quotient = (value >> 1) // 5
+		local quotient = intDiv(value >> 1, 5)
 		return tostring(quotient) .. tostring(value - quotient * 10)
 	end
 
@@ -784,6 +815,44 @@ if (game) then
 	setDefault(game, "GetMapVersion", function() return 0 end)
 	setDefault(game, "GetMapChangeCount", function() return 0 end)
 
+	-- Ammo types, from the game's ammo definitions ( Utilities.GetAmmoType* in lutil_shared.cpp )
+	if (Utilities and Utilities.GetAmmoTypeInfo) then
+		local ammoInfo = Utilities.GetAmmoTypeInfo
+
+		local function field(key, default)
+			return function(id)
+				local info = ammoInfo(tonumber(id) or -1)
+				if (info == nil) then
+					return default
+				end
+				return info[key]
+			end
+		end
+
+		setDefault(game, "GetAmmoID", function(name)
+			return Utilities.GetAmmoTypeIndex(tostring(name or ""))
+		end)
+		setDefault(game, "GetAmmoName", field("name", nil))
+		setDefault(game, "GetAmmoMax", field("maxcarry", -1))
+		setDefault(game, "GetAmmoDamageType", field("dmgtype", 0))
+		setDefault(game, "GetAmmoForce", field("force", 0))
+		setDefault(game, "GetAmmoNPCDamage", field("npcdmg", 0))
+		setDefault(game, "GetAmmoPlayerDamage", field("plydmg", 0))
+		setDefault(game, "GetAmmoData", function(id)
+			return ammoInfo(tonumber(id) or -1)
+		end)
+		setDefault(game, "GetAmmoTypes", function()
+			local types = {}
+			for id = 1, Utilities.GetAmmoTypeCount() do
+				local info = ammoInfo(id)
+				if (info) then
+					types[id] = info.name
+				end
+			end
+			return types
+		end)
+	end
+
 	if (SERVER) then
 		setDefault(game, "SetSkillLevel", function(level)
 			RunConsoleCommand("skill", tostring(level))
@@ -810,6 +879,24 @@ if (game) then
 		setDefault(game, "SetTimeScale", function(scale)
 			RunConsoleCommand("host_timescale", tostring(scale))
 		end)
+	else
+		-- The client side of GMod's shared ones
+		setDefault(game, "GetIPAddress", function()
+			if (game.SinglePlayer and game.SinglePlayer()) then
+				return "loopback"
+			end
+			local conVar = GetConVar("ip")
+			return conVar and conVar:GetString() or "loopback"
+		end)
+
+		-- Clientside ragdolls ( corpses, gibs ) only; the server removes its own
+		setDefault(game, "RemoveRagdolls", function()
+			for _, entity in ipairs(ents.GetAll()) do
+				if (IsValid(entity) and entity:EntIndex() == -1 and entity.IsRagdoll and entity:IsRagdoll()) then
+					entity:Remove()
+				end
+			end
+		end)
 	end
 end
 
@@ -819,11 +906,27 @@ if (physenv) then
 		local conVar = GetConVar("phys_timescale")
 		return conVar and conVar:GetFloat() or 1
 	end)
-	if (SERVER) then
-		setDefault(physenv, "SetTimeScale", function(scale)
-			RunConsoleCommand("phys_timescale", tostring(scale))
-		end)
-	end
+	-- No pause of its own here: paused is a physics time scale of 0
+	local scaleBeforePause = 1
+	setDefault(physenv, "GetPhysicsPaused", function()
+		return physenv.GetTimeScale() == 0
+	end)
+	-- Shared like GMod's: on a client this goes through the console, so it takes on the
+	-- listen server host and is refused on a server that doesn't allow it
+	setDefault(physenv, "SetTimeScale", function(scale)
+		RunConsoleCommand("phys_timescale", tostring(scale))
+	end)
+	setDefault(physenv, "SetPhysicsPaused", function(paused)
+		if (paused) then
+			local scale = physenv.GetTimeScale()
+			if (scale ~= 0) then
+				scaleBeforePause = scale
+			end
+			RunConsoleCommand("phys_timescale", "0")
+		else
+			RunConsoleCommand("phys_timescale", tostring(scaleBeforePause))
+		end
+	end)
 end
 
 if (ents) then

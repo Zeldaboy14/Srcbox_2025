@@ -1116,8 +1116,43 @@ bool CHL2MPScriptedWeapon::LuaIsAutomatic( bool bPrimary )
 }
 #endif
 
+#if defined( LUA_SDK ) && !defined( CLIENT_DLL )
+//-----------------------------------------------------------------------------
+// Purpose: Srcbox: Source only gives the viewmodel the weapon's model when it deploys or plays an
+//          animation. GMod SWEPs often set self.ViewModel later ( the Doctor Who sonic screwdriver
+//          picks its model on its first Think ), and GMod shows the change, so follow it here.
+//-----------------------------------------------------------------------------
+void CHL2MPScriptedWeapon::SrcboxRefreshViewModel( void )
+{
+	CBasePlayer *pOwner = ToBasePlayer( GetOwner() );
+	if ( !pOwner || pOwner->GetActiveWeapon() != this )
+		return;
+
+	CBaseViewModel *vm = pOwner->GetViewModel( m_nViewModelIndex, false );
+	if ( !vm )
+		return;
+
+	const char *pszWanted = GetViewModel( m_nViewModelIndex );
+	if ( !pszWanted || !pszWanted[0] )
+		return;
+
+	char szWanted[MAX_WEAPON_STRING];
+	Q_strncpy( szWanted, pszWanted, sizeof( szWanted ) );
+
+	const char *pszCurrent = vm->GetModel() ? STRING( vm->GetModelName() ) : "";
+	if ( vm->GetOwningWeapon() == this && !Q_stricmp( pszCurrent, szWanted ) )
+		return;
+
+	CBaseEntity::PrecacheModel( szWanted );
+	vm->SetWeaponModel( szWanted, this );
+}
+#endif
+
 void CHL2MPScriptedWeapon::ItemPostFrame( void )
 {
+#if defined( LUA_SDK ) && !defined( CLIENT_DLL )
+	SrcboxRefreshViewModel();
+#endif
 #if defined ( LUA_SDK )
 #ifdef CLIENT_DLL
     m_flSrcboxLastPredictedThink = gpGlobals->realtime;
@@ -1222,6 +1257,9 @@ void CHL2MPScriptedWeapon::ItemPostFrame( void )
 //-----------------------------------------------------------------------------
 void CHL2MPScriptedWeapon::ItemBusyFrame( void )
 {
+#if defined( LUA_SDK ) && !defined( CLIENT_DLL )
+	SrcboxRefreshViewModel();
+#endif
 #if defined ( LUA_SDK )
     LUA_CALL_WEAPON_METHOD_BEGIN( "ItemBusyFrame" );
     LUA_CALL_WEAPON_METHOD_END( 0, 1 );

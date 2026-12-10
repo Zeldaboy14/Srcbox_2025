@@ -191,3 +191,130 @@ if (CLIENT) then
 	setDefault(render, "BindLocalCubemap", function() end)
 	setDefault(render, "RenderHUD", function() end)
 end
+
+--[[
+	Particles attached to entities ( C++ in game/shared/lutil_shared.cpp )
+--]]
+if (Utilities.ParticleEffectAttach) then
+	ParticleEffectAttach = ParticleEffectAttach or Utilities.ParticleEffectAttach
+end
+
+if (Utilities.StopEntityParticles) then
+	local ENTITY = FindMetaTable("Entity")
+	local stop = Utilities.StopEntityParticles
+
+	-- Modes: 0 stop emitting, 1 all at once, 2 by name, 3 by name and attachment
+	setDefault(ENTITY, "StopParticles", function(self)
+		stop(self, 1)
+	end)
+	setDefault(ENTITY, "StopParticleEmission", function(self)
+		stop(self, 0)
+	end)
+	setDefault(ENTITY, "StopParticlesNamed", function(self, name)
+		stop(self, 2, name, -1, false)
+	end)
+	setDefault(ENTITY, "StopParticlesWithNameAndAttachment", function(self, name, attachment)
+		stop(self, 3, name, attachment or -1, false)
+	end)
+end
+
+--[[
+	GM:PlayerButtonDown / GM:PlayerButtonUp. Nothing in the engine calls these here, and Sandbox's
+	numpad ( camera views, thrusters, wheels, lamps... ) runs entirely off them. The client watches
+	the keyboard and mouse buttons, runs the hook itself and tells the server, which runs it with
+	the player. Keys aren't counted while a text box, the console or the game menu has them.
+--]]
+if (not SRCBOX_PLAYER_BUTTONS) then
+	SRCBOX_PLAYER_BUTTONS = true
+
+	local BUTTON_MESSAGE = "SrcboxPlayerButton"
+	local KEY_FIRST_CODE = 1
+	local KEY_LAST_CODE = KEY_SCROLLLOCKTOGGLE or 106
+	local MOUSE_FIRST_CODE = MOUSE_LEFT or 107
+	local MOUSE_LAST_CODE = MOUSE_5 or 111
+	local BUTTON_LIMIT = 512
+
+	if (SERVER) then
+		util.AddNetworkString(BUTTON_MESSAGE)
+
+		net.Receive(BUTTON_MESSAGE, function(length, ply)
+			if (not IsValid(ply)) then
+				return
+			end
+
+			local code = net.ReadUInt(9)
+			local down = net.ReadBool()
+			if (code <= 0 or code >= BUTTON_LIMIT) then
+				return
+			end
+
+			local held = ply.SrcboxButtonsHeld
+			if (not held) then
+				held = {}
+				ply.SrcboxButtonsHeld = held
+			end
+			if ((held[code] == true) == down) then
+				return
+			end
+			held[code] = down or nil
+
+			hook.Run(down and "PlayerButtonDown" or "PlayerButtonUp", ply, code)
+		end)
+	end
+
+	if (CLIENT) then
+		local held = {}
+
+		local function isBlocked()
+			if (gui.IsConsoleVisible and gui.IsConsoleVisible()) then return true end
+			if (gui.IsGameUIVisible and gui.IsGameUIVisible()) then return true end
+			-- Only a text box counts: some panel can hold the focus in-game all the time
+			local focus = vgui.GetKeyboardFocus and vgui.GetKeyboardFocus()
+			if (focus and IsValid(focus)) then
+				local className = focus.GetClassName and tostring(focus:GetClassName()) or ""
+				if (className:find("TextEntry") or (focus.IsEditing and focus:IsEditing())) then
+					return true
+				end
+			end
+			return false
+		end
+
+		local function setButton(ply, code, down)
+			if ((held[code] == true) == down) then
+				return
+			end
+			held[code] = down or nil
+
+			hook.Run(down and "PlayerButtonDown" or "PlayerButtonUp", ply, code)
+
+			net.Start(BUTTON_MESSAGE)
+			net.WriteUInt(code, 9)
+			net.WriteBool(down)
+			net.SendToServer()
+		end
+
+		hook.Add("Think", "Srcbox_PlayerButtons", function()
+			local ply = LocalPlayer()
+			if (not IsValid(ply)) then
+				return
+			end
+
+			-- While something else has the keys, let go of everything that was held
+			if (isBlocked()) then
+				for code in pairs(held) do
+					setButton(ply, code, false)
+				end
+				return
+			end
+
+			for code = KEY_FIRST_CODE, KEY_LAST_CODE do
+				setButton(ply, code, input.IsKeyDown(code) == true)
+			end
+			if (input.IsMouseDown) then
+				for code = MOUSE_FIRST_CODE, MOUSE_LAST_CODE do
+					setButton(ply, code, input.IsMouseDown(code) == true)
+				end
+			end
+		end)
+	end
+end

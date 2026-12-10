@@ -90,6 +90,10 @@ public:
 	bool			LuaIsAutomatic( bool bPrimary );
 #endif
 	virtual void	ItemBusyFrame( void );
+#if defined( LUA_SDK ) && !defined( CLIENT_DLL )
+	// Srcbox: puts SWEP.ViewModel on the viewmodel when the Lua changes it after deploying
+	void			SrcboxRefreshViewModel( void );
+#endif
 	virtual void	FireBullets( const FireBulletsInfo_t &info );
 	virtual bool	Reload();
 	

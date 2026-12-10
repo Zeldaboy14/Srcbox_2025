@@ -3082,7 +3082,11 @@ C_BaseAnimating* C_BaseAnimating::FindFollowedEntity()
 
 	if ( !follow->GetModel() )
 	{
+#ifndef LUA_SDK
 		Warning( "mod_studio: MOVETYPE_FOLLOW with no model.\n" );
+#endif
+		// Srcbox: GMod's hands follow the viewmodel, which has no model for SWEPs with
+		// SWEP.ViewModel = "" ( cameras ); that's normal there, so don't spam about it
 		return NULL;
 	}
 

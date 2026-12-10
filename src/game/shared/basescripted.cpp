@@ -292,6 +292,11 @@ int CBaseScripted::DrawModel(int flags)
     // gmod_cameraprop's C stack overflow ), or leaves the model out ( the camera hides while you
     // hold the camera SWEP ). The model used to be drawn after Draw anyway, so it showed twice
     // or couldn't be hidden.
+    // Srcbox: the entity the local player is looking through ( a GMod camera ) isn't drawn, like
+    // GMod; its model would sit right in front of the view
+    if ( entindex() > 0 && entindex() == render->GetViewEntity() )
+        return 0;
+
     if ( !m_bInLuaDraw )
     {
         lua_getref( L, m_nTableReference );

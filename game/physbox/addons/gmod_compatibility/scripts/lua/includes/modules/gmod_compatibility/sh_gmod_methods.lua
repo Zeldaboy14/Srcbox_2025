@@ -73,6 +73,52 @@ setDefault(ENTITY, "CreatedByMap", function(self)
 	return dataOf(self).createdByMap == true
 end)
 
+-- GMod's MapCreationID: the same number for a map's entity every time the map loads, -1 for
+-- anything else. Map entities spawn in the same order each load, so their entity index ( kept
+-- from the first time it's asked for ) does the job; GMod's numbers also start at 1234.
+local MAP_CREATION_BASE = 1234
+local mapCreated = {}		-- id -> entity
+local mapLoadDone = false
+
+hook.Add("InitPostEntity", "Srcbox_MapCreationID", function()
+	mapLoadDone = true
+end)
+
+setDefault(ENTITY, "MapCreationID", function(self)
+	if (not IsValid(self) and not (game.GetWorld and self == game.GetWorld())) then
+		return -1
+	end
+	local data = dataOf(self)
+	if (data.mapCreationID) then
+		return data.mapCreationID
+	end
+	-- Entities made before the map finished loading ( jazz_io_proxy asks while spawning ) are the map's
+	if (data.createdByMap or not mapLoadDone) and not self:IsPlayer() then
+		local index = self:EntIndex()
+		if (index < 0) then
+			return -1
+		end
+		data.mapCreationID = MAP_CREATION_BASE + index
+		mapCreated[data.mapCreationID] = self
+		return data.mapCreationID
+	end
+	return -1
+end)
+
+if (ents) then
+	setDefault(ents, "GetMapCreatedEntity", function(id)
+		local entity = mapCreated[id]
+		if (IsValid(entity)) then
+			return entity
+		end
+		entity = Entity((tonumber(id) or 0) - MAP_CREATION_BASE)
+		if (IsValid(entity) and entity:MapCreationID() == id) then
+			return entity
+		end
+		return NULL
+	end)
+end
+
 setDefault(ENTITY, "GetModelPhysBoneCount", function(self)
 	if (self.GetPhysicsObjectCount) then
 		return self:GetPhysicsObjectCount()

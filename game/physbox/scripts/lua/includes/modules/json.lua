@@ -121,7 +121,27 @@ local type_func_map = {
 }
 
 
+-- Srcbox: Color / Vector / Angle are userdata here ( GMod's Color is a table, and the
+-- compat layer's type() says "table" for it ). Encode them the way GMod's JSON does.
+local rawType = function(val)
+  local original = rawget(_G, "_SrcboxOriginalType") or type
+  return original(val)
+end
+
+local function convert_userdata(val)
+  local t = rawType(val)
+  if t == "Color" then
+    return { r = val.r, g = val.g, b = val.b, a = val.a }
+  elseif t == "Vector" then
+    return string.format("[%.4f %.4f %.4f]", val.x, val.y, val.z)
+  elseif t == "Angle" then
+    return string.format("{%.4f %.4f %.4f}", val.p, val.y, val.r)
+  end
+  return val
+end
+
 encode = function(val, stack)
+  val = convert_userdata(val)
   local t = type(val)
   local f = type_func_map[t]
   if f then

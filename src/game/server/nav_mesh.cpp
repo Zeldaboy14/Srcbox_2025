@@ -160,8 +160,16 @@ CNavArea *CNavMesh::GetMarkedArea( void ) const
 /**
  * Free all resources of the mesh and reset it to empty state
  */
+#ifdef SRCBOX
+extern void NavWatch_Disarm( void );	// nav_watch_area ( nav_file.cpp )
+#endif
+
 void CNavMesh::DestroyNavigationMesh( bool incremental )
 {
+#ifdef SRCBOX
+	NavWatch_Disarm();		// before the areas go ( freeing them writes over them )
+#endif
+
 	m_blockedAreas.RemoveAll();
 	m_avoidanceObstacleAreas.RemoveAll();
 	m_transientAreas.RemoveAll();

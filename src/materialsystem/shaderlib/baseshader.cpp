@@ -494,12 +494,91 @@ void CBaseShader::InitShaderInstance( IMaterialVar** ppParams, IShaderInit *pSha
 }
 
 //-----------------------------------------------------------------------------
+// Srcbox: the TF2 SDK's x64 shaderapidx9 keeps its own copies of the pixel shader constants
+// ( current and desired state ), sized from the hardware caps' m_NumPixelShaderConstants,
+// which it reports as 32 even at DX level 95. SetPixelShaderConstant doesn't range check, so
+// every LUX register at c32 and up ( COLOR_FACTORS .. UBERLIGHT, c32 - c57 ) was written past
+// the end of those arrays, over whatever the heap put next ( found via a nav area on
+// c11m1_greenhouse, overwritten by DecalModulate's c32 ). Shader Model 3 has 224, so once, on
+// the first dynamic draw, the caps go up to 224 ( any later reallocation, after a device
+// reset, then uses that ) and the two arrays are swapped for 224 entry copies.
+//
+// The offsets are this shaderapidx9's ( Feb 2026 TF2 SDK, x64 ). Everything is checked first:
+// the caps field must read the same as the interface's own NumPixelShaderConstants() and
+// NumVertexShaderConstants(), and both arrays must be heap blocks of exactly that many
+// constants. Anything else and it leaves the engine alone ( and says so once ).
+//-----------------------------------------------------------------------------
+#if defined( _WIN64 )
+#define SRCBOX_PS_CONSTANTS_WANTED			224
+#define SRCBOX_CAPS_NUMPSCONSTANTS			0x530	// HardwareCaps_t::m_NumPixelShaderConstants, from the hardware config object
+#define SRCBOX_CAPS_NUMVSCONSTANTS			0x53c	// ... m_NumVertexShaderConstants
+#define SRCBOX_SHADERAPI_PSCONSTANTS_CURRENT	0x1480	// Vector4D *, from the IShaderDynamicAPI pointer shaders get
+#define SRCBOX_SHADERAPI_PSCONSTANTS_DESIRED	0x24d8	// Vector4D *
+
+static void Srcbox_GrowPixelShaderConstants( IShaderDynamicAPI *pShaderAPI )
+{
+	static bool s_bDone = false;
+	if ( s_bDone || !pShaderAPI || !g_pHardwareConfig )
+		return;
+	s_bDone = true;
+
+	int *pCapsPS = (int *)( (byte *)g_pHardwareConfig + SRCBOX_CAPS_NUMPSCONSTANTS );
+	int *pCapsVS = (int *)( (byte *)g_pHardwareConfig + SRCBOX_CAPS_NUMVSCONSTANTS );
+	const int nHave = g_pHardwareConfig->NumPixelShaderConstants();
+
+	if ( nHave >= SRCBOX_PS_CONSTANTS_WANTED )
+		return;		// nothing to do
+
+	if ( *pCapsPS != nHave || *pCapsVS != g_pHardwareConfig->NumVertexShaderConstants() )
+	{
+		Warning( "Srcbox: shaderapi keeps only %d pixel shader constants, but its layout isn't the one expected, so LUX's c%d+ constants still overrun it\n", nHave, nHave );
+		return;
+	}
+
+	Vector4D **ppArrays[2] =
+	{
+		(Vector4D **)( (byte *)pShaderAPI + SRCBOX_SHADERAPI_PSCONSTANTS_CURRENT ),
+		(Vector4D **)( (byte *)pShaderAPI + SRCBOX_SHADERAPI_PSCONSTANTS_DESIRED ),
+	};
+
+	const size_t nOldSize = (size_t)nHave * sizeof( Vector4D );
+	for ( int i = 0; i < 2; i++ )
+	{
+		if ( !*ppArrays[i] || g_pMemAlloc->GetSize( *ppArrays[i] ) != nOldSize )
+		{
+			Warning( "Srcbox: shaderapi keeps only %d pixel shader constants, but its arrays aren't where expected, so LUX's c%d+ constants still overrun it\n", nHave, nHave );
+			return;
+		}
+	}
+
+	*pCapsPS = SRCBOX_PS_CONSTANTS_WANTED;
+
+	for ( int i = 0; i < 2; i++ )
+	{
+		Vector4D *pNew = (Vector4D *)g_pMemAlloc->Alloc( SRCBOX_PS_CONSTANTS_WANTED * sizeof( Vector4D ) );
+		memset( pNew, 0, SRCBOX_PS_CONSTANTS_WANTED * sizeof( Vector4D ) );
+		memcpy( pNew, *ppArrays[i], nOldSize );
+
+		Vector4D *pOld = *ppArrays[i];
+		*ppArrays[i] = pNew;
+		g_pMemAlloc->Free( pOld );
+	}
+
+	Msg( "Srcbox: shaderapi's pixel shader constant copies widened from %d to %d ( LUX uses up to c57 )\n", nHave, SRCBOX_PS_CONSTANTS_WANTED );
+}
+#endif
+
+//-----------------------------------------------------------------------------
 // Called upon by the System. Forwards to a Shaders SHADER_INIT Section
 //-----------------------------------------------------------------------------
 void CBaseShader::DrawElements( IMaterialVar **ppParams, int nModulationFlags,
 	IShaderShadow* pShaderShadow, IShaderDynamicAPI* pShaderAPI, VertexCompressionType_t vertexCompression, CBasePerMaterialContextData **pContextDataPtr )
 {
 	VPROF("CBaseShader::DrawElements");
+
+#if defined( _WIN64 )
+	Srcbox_GrowPixelShaderConstants( pShaderAPI );	// once, see above
+#endif
 
 	// 'Re-entrancy check'
 	Assert( !m_ppParams );

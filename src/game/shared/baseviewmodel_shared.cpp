@@ -324,6 +324,30 @@ void CBaseViewModel::SetWeaponModel( const char *modelname, CBaseCombatWeapon *w
 	SetModel( modelname );
 #else
 	string_t str;
+#ifdef LUA_SDK
+	// Srcbox: SWEP model names come from Lua strings ( and stack copies ) that don't outlive this
+	// call, so keep a pooled copy; and like GMod, a model nobody precached is precached now
+	// instead of UTIL_SetModel's "not precached" engine error.
+	if ( modelname != NULL && modelname[0] )
+	{
+		if ( !engine->IsModelPrecached( modelname ) )
+		{
+			CBaseEntity::PrecacheModel( modelname );
+
+			if ( !engine->IsModelPrecached( modelname ) )
+			{
+				Warning( "Viewmodel %s couldn't be precached ( missing? ), keeping the old one\n", modelname );
+				return;
+			}
+		}
+
+		str = AllocPooledString( modelname );
+	}
+	else
+	{
+		str = NULL_STRING;
+	}
+#else
 	if ( modelname != NULL )
 	{
 		str = MAKE_STRING( modelname );
@@ -332,6 +356,7 @@ void CBaseViewModel::SetWeaponModel( const char *modelname, CBaseCombatWeapon *w
 	{
 		str = NULL_STRING;
 	}
+#endif
 
 	if ( str != m_sVMName )
 	{

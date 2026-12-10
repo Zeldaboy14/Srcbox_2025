@@ -541,6 +541,18 @@ LUA_BINDING_BEGIN( Files, Size, "library", "Get the size of a file." )
 }
 LUA_BINDING_END( "integer", "The size of the file." )
 
+// Srcbox: GMod's file.Time
+LUA_BINDING_BEGIN( Files, Time, "library", "Get the last modified time of a file or folder, in Unix time." )
+{
+    const char *filePath = LUA_BINDING_ARGUMENT( luaL_checkstring, 1, "path" );
+    const char *pathId = LUA_BINDING_ARGUMENT_WITH_DEFAULT( luaL_optstring, 2, 0, "pathId" );
+
+    lua_pushinteger( L, ( lua_Integer )filesystem->GetFileTime( filePath, pathId ) );
+
+    return 1;
+}
+LUA_BINDING_END( "integer", "The last modified time, or 0 if the file doesn't exist." )
+
 LUA_BINDING_BEGIN( Files, UnzipFile, "library", "Unzip a file." )
 {
     const char *pSource = LUA_BINDING_ARGUMENT( luaL_checkstring, 1, "source" );

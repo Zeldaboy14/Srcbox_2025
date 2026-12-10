@@ -680,13 +680,27 @@ void *Panel::CreateLuaInstance( lua_State *L, Panel *pInstance )
 /// </summary>
 /// <param name="L"></param>
 /// <param name="panel"></param>
+// The main thread of the state L belongs to ( L may be a coroutine of it, which shares the registry )
+static lua_State *Srcbox_LuaMainThread( lua_State *L )
+{
+    lua_rawgeti( L, LUA_REGISTRYINDEX, LUA_RIDX_MAINTHREAD );
+    lua_State *pMain = lua_tothread( L, -1 );
+    lua_pop( L, 1 );
+    return pMain ? pMain : L;
+}
+
 [[deprecated]]
 void Panel::PushVPanelLuaInstance( lua_State *L, VPANEL panel )
 {
     Panel *pPanel = ipanel()->GetPanel( panel, GetControlsModuleName() );
 
-    // We push non Lua panels as NULL (happens for internal panels like the root/gameui panels)
-    if ( !pPanel || pPanel->m_lua_State == nullptr )
+    // We push non Lua panels as NULL (happens for internal panels like the root/gameui panels).
+    // Srcbox: a panel made by another Lua state ( the menu's, when this is the client's, or the
+    // other way round ) too: its Lua instance lives in that state's registry, so pushing it here
+    // would hand this state whatever sits at that reference ( it spammed "Lua Panel with wrong
+    // Lua state", e.g. from GetChildren on a panel with children from both ). A coroutine of
+    // the same state shares its registry, so that is fine.
+    if ( !pPanel || pPanel->m_lua_State == nullptr || Srcbox_LuaMainThread( pPanel->m_lua_State ) != Srcbox_LuaMainThread( L ) )
     {
         PHandle *_pPanelHandle = ( PHandle * )lua_newuserdata( L, sizeof( PHandle ) );
         _pPanelHandle->Set( ( Panel * )0 );
@@ -694,8 +708,6 @@ void Panel::PushVPanelLuaInstance( lua_State *L, VPANEL panel )
         lua_setmetatable( L, -2 );
         return;
     }
-
-    AssertMsg( pPanel->m_lua_State == L, "Lua Panel with wrong Lua state" );
 
     pPanel->PushLuaInstance( L );
 }
