@@ -110,7 +110,11 @@ void ResetWeaponFactoryDatabase( void )
 int CHL2MPScriptedWeapon::ObjectCaps()
 {
 	//return BaseClass::ObjectCaps() & ~FCAP_IMPULSE_USE;
+#ifdef USE_HL2_SAVERESTORE
+	return BaseClass::ObjectCaps();
+#else
 	return BaseClass::ObjectCaps() & ~FCAP_ACROSS_TRANSITION;
+#endif
 }
 
 #endif
