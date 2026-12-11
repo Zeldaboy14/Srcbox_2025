@@ -1,6 +1,9 @@
 #include "engine_patches.h"
 #include <strtools.h>
 #include "tier0/dbg.h"
+#ifdef CLIENT_DLL
+#include "tier1/convar.h"
+#endif
 
 // Experiment;
 // These detours are experimental and give us access to engine features we
@@ -389,6 +392,250 @@ void ApplyBSPLimitsPatch()
 		DevMsg( "BSP limits patch: %s\n", patch.m_pszName );
 	}
 }
+
+//-----------------------------------------------------------------------------
+// Level loads: hold the last frame on screen with LOADING over it (like
+// singleplayer HL2) instead of black UI-only frames.
+//
+// 1) SCR_UpdateScreen does, while a level is loading:
+//        if ( scr_disabled_for_loading ) {
+//            if ( !Host_IsSinglePlayerGame() )   // maxplayers 1 only
+//                V_RenderVGuiOnly();             // clear to black, paint UI panels, Present
+//            return;
+//        }
+//    The V_RenderVGuiOnly call is removed, so nothing is presented while loading.
+//
+//    x64 engine.dll, SCR_UpdateScreen (engine.dll+0xE8B78 in this build):
+//      44 38 25 ? ? ? ?   cmp  [scr_disabled_for_loading], r12b
+//      74 17              je   (not loading)
+//      E8 ? ? ? ?         call Host_IsSinglePlayerGame
+//      84 C0              test al, al
+//      0F 85 ? ? ? ?      jnz  (return)
+//      E8 ? ? ? ?         call V_RenderVGuiOnly          <- 5-byte NOP
+//      E9                 jmp  (return)
+//    scr_drawloading is the byte right after scr_disabled_for_loading.
+//
+// 2) Between the client leaving the old map and being fully in the new one,
+//    V_RenderView can't draw the world ( bCanRenderWorld = host_state.worldmodel
+//    && cl.m_nSignonState == SIGNONSTATE_FULL ), so it falls back to
+//    V_RenderVGuiOnly_NoSwap, which clears to black first. That covers the frames
+//    before SCR_BeginLoadingPlaque, its two forced frames, and the ones after it.
+//    The clear's color flag becomes
+//        !( scr_drawloading || host_state.worldmodel )
+//    so while a map is loaded (or loading) the UI panels and LOADING are drawn
+//    over the last game frame still in the backbuffer. With no map (main menu)
+//    it still clears. The check doesn't fit in place, so the site jumps to a
+//    small stub written into the unused tail of engine.dll's .text section.
+//
+//    x64 engine.dll, V_RenderVGuiOnly_NoSwap (engine.dll+0x12EE71 in this build):
+//      48 8B 03           mov  rax, [rbx]
+//      41 B0 01           mov  r8b, 1                    \
+//      45 33 C9           xor  r9d, r9d                   |  replaced (13 bytes) with
+//      41 0F B6 D0        movzx edx, r8b                  |    jmp stub ; 8-byte NOP
+//      48 8B CB           mov  rcx, rbx                  /
+//      FF 50 60           call [rax+60h]                 pRenderContext->ClearBuffers( color, depth, stencil )
+//      E8 ? ? ? ?         call EngineVGui
+//      BA 05 00 00 00     mov  edx, 5                    Paint( PAINT_UIPANELS | PAINT_CURSOR )
+//    host_state.worldmodel comes from V_RenderView (engine.dll+0x12EEEA):
+//      48 83 3D ? ? ? ? 00   cmp  host_state.worldmodel, 0
+//      74 ?                  je
+//      83 3D ? ? ? ? 06      cmp  cl.m_nSignonState, SIGNONSTATE_FULL
+//      75 ?                  jne
+//      B3 01                 mov  bl, 1
+//
+// srcbox_loading_holdframe 0 puts the original code back.
+//-----------------------------------------------------------------------------
+static void DisableWindowGhosting()
+{
+#if defined( CLIENT_DLL ) && defined( _WIN32 )
+	// A level load blocks the main thread (and its message pump) for several
+	// seconds. After ~5 s without messages Windows decides the game window is
+	// hung and covers it with a DWM "ghost" window, which shows up black over the
+	// held frame. Keep Windows from doing that; the window just keeps showing the
+	// last presented frame (LOADING) until the load finishes.
+	DisableProcessWindowsGhosting();
+#endif
+}
+
+#if defined( CLIENT_DLL ) && defined( _WIN32 ) && defined( PLATFORM_64BITS )
+struct LoadingFrameSite_t
+{
+	BYTE* m_pSite;
+	int m_nLength;
+	BYTE m_Original[16];
+	BYTE m_Patched[16];
+};
+static LoadingFrameSite_t s_LoadingFrameSites[2];
+static int s_nLoadingFrameSites = 0;
+
+static void SetLoadingFramePatch(bool bHoldFrame)
+{
+	for (int i = 0; i < s_nLoadingFrameSites; i++)
+	{
+		LoadingFrameSite_t& site = s_LoadingFrameSites[i];
+		const BYTE* pBytes = bHoldFrame ? site.m_Patched : site.m_Original;
+		if (memcmp(site.m_pSite, pBytes, site.m_nLength) == 0)
+			continue;
+
+		DWORD oldProtect;
+		if (!VirtualProtect(site.m_pSite, site.m_nLength, PAGE_EXECUTE_READWRITE, &oldProtect))
+			continue;
+		memcpy(site.m_pSite, pBytes, site.m_nLength);
+		VirtualProtect(site.m_pSite, site.m_nLength, oldProtect, &oldProtect);
+		FlushInstructionCache(GetCurrentProcess(), site.m_pSite, site.m_nLength);
+	}
+}
+
+static void LoadingHoldFrameChanged(IConVar* pConVar, const char* pOldValue, float flOldValue)
+{
+	ConVarRef var(pConVar);
+	SetLoadingFramePatch(var.GetBool());
+}
+
+static ConVar srcbox_loading_holdframe("srcbox_loading_holdframe", "1", FCVAR_ARCHIVE,
+	"Keep the last frame on screen with LOADING over it while a level loads (singleplayer HL2 behaviour), instead of black UI-only frames.",
+	LoadingHoldFrameChanged);
+
+void ApplyLoadingFramePatch()
+{
+	DisableWindowGhosting();
+
+	static bool s_bApplied = false;
+	if (s_bApplied)
+		return;
+
+	HMODULE hEngine = GetModuleHandleA("engine.dll");
+	if (!hEngine)
+		return;
+	s_bApplied = true;
+
+	BYTE* pUpdateScreen = (BYTE*)FindPattern(hEngine,
+		"\x44\x38\x25\x00\x00\x00\x00\x74\x17\xE8\x00\x00\x00\x00\x84\xC0\x0F\x85\x00\x00\x00\x00\xE8\x00\x00\x00\x00\xE9",
+		"xxx????xxx????xxxx????x????x");
+	BYTE* pNoSwap = (BYTE*)FindPattern(hEngine,
+		"\x48\x8B\x03\x41\xB0\x01\x45\x33\xC9\x41\x0F\xB6\xD0\x48\x8B\xCB\xFF\x50\x60\xE8\x00\x00\x00\x00\xBA\x05\x00\x00\x00",
+		"xxxxxxxxxxxxxxxxxxxx????xxxxx");
+	BYTE* pRenderView = (BYTE*)FindPattern(hEngine,
+		"\x48\x83\x3D\x00\x00\x00\x00\x00\x74\x00\x83\x3D\x00\x00\x00\x00\x06\x75\x00\xB3\x01",
+		"xxx????xx?xx????xx?xx");
+	if (!pUpdateScreen || !pNoSwap || !pRenderView)
+	{
+		DevWarning("Loading frame patch: %s not found in engine.dll, left unchanged\n",
+			!pUpdateScreen ? "SCR_UpdateScreen" : !pNoSwap ? "V_RenderVGuiOnly_NoSwap" : "V_RenderView");
+		return;
+	}
+
+	// host_state.worldmodel, from V_RenderView's cmp qword ptr [rip+rel32], 0
+	BYTE* pWorldModel = pRenderView + 8 + *(int*)(pRenderView + 3);
+
+	// The stub goes in the zero-filled tail of .text (between the end of the code
+	// and the end of its last page), which is mapped executable but never used
+	static const int STUB_SIZE = 37;
+	BYTE* pStub = NULL;
+	{
+		PIMAGE_DOS_HEADER dos = (PIMAGE_DOS_HEADER)hEngine;
+		PIMAGE_NT_HEADERS nt = (PIMAGE_NT_HEADERS)((BYTE*)hEngine + dos->e_lfanew);
+		PIMAGE_SECTION_HEADER sec = IMAGE_FIRST_SECTION(nt);
+		for (int i = 0; i < nt->FileHeader.NumberOfSections; i++, sec++)
+		{
+			if (memcmp(sec->Name, ".text", 6) != 0)
+				continue;
+			DWORD nEnd = sec->VirtualAddress + sec->Misc.VirtualSize;
+			DWORD nStart = (nEnd + 15) & ~15u;
+			DWORD nPageEnd = (nEnd + 0xFFF) & ~0xFFFu;
+			if (nStart + STUB_SIZE <= nPageEnd)
+				pStub = (BYTE*)hEngine + nStart;
+			break;
+		}
+	}
+	if (!pStub)
+	{
+		DevWarning("Loading frame patch: no room for the stub in engine.dll, left unchanged\n");
+		return;
+	}
+	for (int i = 0; i < STUB_SIZE; i++)
+	{
+		if (pStub[i] != 0 && pStub[0] != 0x31)	// zero-filled, or our stub from an earlier load
+		{
+			DevWarning("Loading frame patch: .text tail of engine.dll isn't empty, left unchanged\n");
+			return;
+		}
+	}
+
+	// scr_disabled_for_loading, from the cmp's RIP-relative operand; scr_drawloading follows it
+	BYTE* pDisabledForLoading = pUpdateScreen + 7 + *(int*)(pUpdateScreen + 3);
+	BYTE* pDrawLoading = pDisabledForLoading + 1;
+
+	// 1) SCR_UpdateScreen: NOP the call V_RenderVGuiOnly
+	{
+		LoadingFrameSite_t& site = s_LoadingFrameSites[0];
+		site.m_pSite = pUpdateScreen + 22;
+		site.m_nLength = 5;
+		memcpy(site.m_Original, site.m_pSite, 5);
+		static const BYTE s_Nop5[5] = { 0x0F, 0x1F, 0x44, 0x00, 0x00 };
+		memcpy(site.m_Patched, s_Nop5, 5);
+	}
+
+	// 2) V_RenderVGuiOnly_NoSwap: ClearBuffers( !( scr_drawloading || host_state.worldmodel ), true, false )
+	{
+		LoadingFrameSite_t& site = s_LoadingFrameSites[1];
+		site.m_pSite = pNoSwap + 3;
+		site.m_nLength = 13;
+		memcpy(site.m_Original, site.m_pSite, 13);
+		BYTE* pReturn = site.m_pSite + 13;	// call [rax+60h]
+
+		BYTE stub[STUB_SIZE];
+		BYTE* p = stub;
+		int nRel;
+		*p++ = 0x31; *p++ = 0xD2;							// xor  edx, edx
+		*p++ = 0x80; *p++ = 0x3D;							// cmp  byte ptr [scr_drawloading], 0
+		nRel = (int)(pDrawLoading - (pStub + (p - stub) + 5));
+		memcpy(p, &nRel, 4); p += 4; *p++ = 0x00;
+		*p++ = 0x75; *p++ = 0x0C;							// jne  done
+		*p++ = 0x48; *p++ = 0x83; *p++ = 0x3D;				// cmp  qword ptr [host_state.worldmodel], 0
+		nRel = (int)(pWorldModel - (pStub + (p - stub) + 5));
+		memcpy(p, &nRel, 4); p += 4; *p++ = 0x00;
+		*p++ = 0x75; *p++ = 0x02;							// jne  done
+		*p++ = 0xB2; *p++ = 0x01;							// mov  dl, 1
+		// done:
+		*p++ = 0x41; *p++ = 0xB0; *p++ = 0x01;				// mov  r8b, 1      (clear depth)
+		*p++ = 0x45; *p++ = 0x33; *p++ = 0xC9;				// xor  r9d, r9d    (no stencil)
+		*p++ = 0x48; *p++ = 0x8B; *p++ = 0xCB;				// mov  rcx, rbx
+		*p++ = 0xE9;										// jmp  back to the ClearBuffers call
+		nRel = (int)(pReturn - (pStub + (p - stub) + 4));
+		memcpy(p, &nRel, 4); p += 4;
+		Assert(p - stub == STUB_SIZE);
+
+		DWORD oldProtect;
+		if (!VirtualProtect(pStub, STUB_SIZE, PAGE_EXECUTE_READWRITE, &oldProtect))
+		{
+			DevWarning("Loading frame patch: couldn't write the stub, left unchanged\n");
+			return;
+		}
+		memcpy(pStub, stub, STUB_SIZE);
+		VirtualProtect(pStub, STUB_SIZE, oldProtect, &oldProtect);
+		FlushInstructionCache(GetCurrentProcess(), pStub, STUB_SIZE);
+
+		p = site.m_Patched;
+		*p++ = 0xE9;										// jmp  stub
+		nRel = (int)(pStub - (site.m_pSite + 5));
+		memcpy(p, &nRel, 4); p += 4;
+		static const BYTE s_Nop8[8] = { 0x0F, 0x1F, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00 };
+		memcpy(p, s_Nop8, 8);
+	}
+
+	s_nLoadingFrameSites = 2;
+	SetLoadingFramePatch(srcbox_loading_holdframe.GetBool());
+	DevMsg("Loading frame patch: applied at engine.dll+0x%X and engine.dll+0x%X\n",
+		(unsigned int)(s_LoadingFrameSites[0].m_pSite - (BYTE*)hEngine),
+		(unsigned int)(s_LoadingFrameSites[1].m_pSite - (BYTE*)hEngine));
+}
+#else
+void ApplyLoadingFramePatch()
+{
+	DisableWindowGhosting();
+}
+#endif
 
 void ApplyDetoursOnDllStartup()
 {

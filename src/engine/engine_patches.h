@@ -30,6 +30,7 @@ void ApplyDetoursOnDllStartup();
 void NotifyDetoursOnLevelShutdown();
 void ApplyVTFPatch();
 void ApplyBSPLimitsPatch();
+void ApplyLoadingFramePatch();
 
 /*
 ** Specific detours

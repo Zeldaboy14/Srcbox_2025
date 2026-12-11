@@ -1882,6 +1882,8 @@ int CHLClient::Init( CreateInterfaceFn appSystemFactory, CreateInterfaceFn physi
 	PatchVphysicsSaveRestore();
 	PatchLocalBackdoor();
 	ApplyVTFPatch();
+	ApplyBSPLimitsPatch();
+	ApplyLoadingFramePatch();
 #ifdef WITH_ENGINE_PATCHES
 	StaticPropColorMod_Install( appSystemFactory );
 #endif
