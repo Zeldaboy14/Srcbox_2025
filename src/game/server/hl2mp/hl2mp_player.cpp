@@ -535,6 +535,17 @@ void CHL2MP_Player::FinishRestoredSpawn( void )
 
 	m_iSpawnInterpCounter = ( m_iSpawnInterpCounter + 1 ) % 8;
 	m_bReady = false;
+
+#ifdef LUA_SDK
+	// As GMod does after a level transition: GM:PlayerSpawn( ply, transition = true ). The
+	// base gamemode then skips PlayerLoadout (the weapons came across) but still runs the
+	// player class, PlayerSetModel and ply:SetupHands(), which recreates gmod_hands (a Lua
+	// entity, so it can't be restored from the save itself).
+	LUA_CALL_HOOK_BEGIN( "PlayerSpawn" );
+	CHL2MP_Player::PushLuaInstanceSafe( L, this );
+	lua_pushboolean( L, true );
+	LUA_CALL_HOOK_END( 2, 0 );
+#endif
 }
 
 bool CHL2MP_Player::ValidatePlayerModel( const char *pModel )
